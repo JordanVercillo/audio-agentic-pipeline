@@ -725,6 +725,204 @@ regression test on the seed→targets mapping.
   the non-code half — the click script, the pre-demo checklist, seating a
   colleague so they see their OWN library.
 
+- **D-76 — Phase 2 is ratified as a PLATFORM phase, not a scale phase,
+  2026-08-13** (orchestrated grill, 5 expert consults, all figures live-probed
+  this session). The owner proposed nine items; the grill kept the intent of
+  all nine and replaced the mechanism of four. Ratified shape: **S0 leak fix →
+  S1 contract → S2 BI serving → S3 reliability+SLOs → S4 `/platform` → S5 label
+  supply → S6 copy+freshness → S7 harness repo**, ~11 sessions. Every one of
+  the owner's stated wants is reachable **without MPD, without a repo split, and
+  without a million tracks**.
+
+- **D-77 — the million-track gate is REPLACED by a measured gate (owner,
+  2026-08-13).** As proposed, agentic + ML work was blocked behind an
+  acquisition target costing, on measured rates: **170 days of continuous CPU**
+  for 1M DSP tracks (14.7 s/track p50, n=1,879; 2.8 years at 4 h/day), **~492 GB
+  on disk** and **5.76 TB of YouTube egress** (502.9 KB/track live-probed), or
+  **118 days of continuous GPU** for LLM playlist classification (benchmarked
+  live at 354 playlists/hr on 66-track inputs; 3 concurrent workers buy +6%,
+  the GPU is already saturated). Worse, the gate **does not unblock what it
+  gates**: session 73 measured the ML constraint as LABEL SUPPLY (29 playlists,
+  93 obscure-stratum seeds), and a million unlabelled tracks adds zero labels.
+  It also silently contained an uncosted re-platform — `all_features()` is
+  10,956 bytes/track live-probed → **11 GB RAM and 11.2 min per call at 1M**;
+  mart rebuild → 32.7 min; similarity's `math.dist` scan → **~4 s/query**. The
+  measured serving ceiling is **~15k tracks**, i.e. 7.8× headroom, not 523×.
+  **Replaced by:** the ML revival gates on obscure-stratum seed count above a
+  pre-registered N with a pre-registered recall bar. Agentic work starts now.
+
+- **D-78 — MPD stays OFF the critical path pending the owner's approval
+  document (owner: "not certain, need to check", 2026-08-13).** The owner
+  believes he holds Spotify approval; the repo has twice concluded the MPD is
+  licence-blocked. **Research consult verified a third time**, verbatim: the
+  AIcrowd grant is use *"solely as required to prepare your Challenge Result"*,
+  *"All other uses of Spotify Data are strictly prohibited"*, with an explicit
+  ban on *"make available"* and §9 deletion at Spotify's sole discretion;
+  AIcrowd's page now directs applicants to Spotify Research. **The open
+  possibility:** if the owner holds a **bilateral Spotify Research agreement**,
+  the AIcrowd rules are not his licence and every prior conclusion here is being
+  applied to the wrong document. No public template exists — unresolvable
+  without the paperwork. **Working assumption until the clause can be quoted:
+  download-access-only; no MPD intake.** Two facts that survive *any* licence
+  answer and are recorded here for the first time: MPD covers **US users only**
+  and **excludes EU residents entirely** (2017 GDPR carve-out), frozen
+  Jan-2010→Nov-2017 — so "all genres, eras and popularity" argues *against* MPD
+  as the source, playlist inclusion being itself a popularity filter. Ceiling
+  benefit if it were free and clear: obscure stratum 93 → ~211 seeds, a **2.3×**.
+  **Also flagged, independent of licence:** Developer Terms §IV.2.a.i bars
+  *"using the Spotify Platform or any Spotify Content to train a machine
+  learning or AI model"* — if MPD is Spotify Content, an MPD-trained recommender
+  is barred regardless. Re-verify that definition before any reversal.
+
+- **D-79 — the privacy scrub is re-axed from NAMES to OWNERSHIP, and a live
+  promise-breaking exposure is fixed first (owner: "fix it first", 2026-08-13).**
+  **The bug, verified four ways this session:** `privacy.html:19` promises "never
+  written to a database", while every authed `/dashboard` load runs
+  `remember_meta()` + `enqueue()` (`app.py:359-360`) persisting 150 track and
+  artist names into the shared corpus, and `remember_artists()` (`:456`).
+  `/library` is public by design and `/queue` is public with a 30-second
+  `meta refresh` rendering `r.name`/`r.artist` in worker FIFO order — so a pilot
+  colleague's top tracks enter a self-refreshing public page, correlatable by
+  anyone who knows they just logged in. Two further false claims: "Audio is never
+  stored or served" (vs `GET /audio/{track_id}`, which `song.html:133` describes
+  as "we host this file") and `index.html:72` "we never trigger downloads"
+  (logging in is what triggers them). **Root cause is the known second-encoding
+  failure mode** — `privacy.html` is a hand-typed copy of the retention rules;
+  the one line already derived (`scopes` ← `config.SCOPES`) is the only one that
+  did not drift. **Why the owner's ask is re-axed:** a global name scrub was
+  inventoried route-by-route and leaves only `/eras`, one histogram and
+  `/analytics` — a statistics demo, and it deletes the click-through-to-source
+  provenance that is the site's strongest credibility artifact. The real axis is
+  **ownership**: the owner's own data by name is consented; another person's is
+  not. The guest/viewer split is a *capability* split and cannot express this,
+  because the data layer has no owner column. **Fix = `corpus_source` on the
+  METADATA writers** — the same column C0 specifies for ListenBrainz, applied to
+  people instead of Spark, which is the argument for pulling C0 forward.
+
+- **D-80 — "scrub the thinking" means PRODUCT COPY ONLY; the engineering record
+  is kept and promoted (owner, 2026-08-13).** The sorting rule, reusable by
+  anyone later: **keep sentences about the data's limits; cut sentences about
+  the project's construction.** CUT: the four visitor-facing empty states that
+  print `uv run python scripts/...` on a public URL, the `/eras` design-diary
+  paragraph, the footer's "the bridge key is the feature store". KEEP VERBATIM:
+  "Features withheld — source not verified", the no-chorus/verse honesty line,
+  `/eras`' "what this is and what it isn't" — cutting these makes the product
+  *worse* and is the change a technical reviewer punishes. DO NOT TOUCH the
+  Jinja `{# … #}` comments; they never render. The decision log, journal of
+  reversals and quality ledger stay and get **promoted** (E2, the case study) —
+  a decision log with the reversals removed reads as marketing.
+
+- **D-81 — Power BI is served by a DERIVED DuckDB file; the ERD is GENERATED,
+  never auto-detected, 2026-08-13.** ADR-006 forbids **CSV as a persistence
+  format**; a rebuildable query engine over the same Parquet **extends** it, so
+  this is written as **ADR-007** rather than assumed. Precedent already in-tree:
+  `warehouse_agent.py:140-167` already stands DuckDB over the modeled Parquet
+  dir, and `duckdb>=1.1.0` is already a dependency. Postgres is rejected — it is
+  the only DirectQuery option and needs a 24/7 daemon on a deliberately 0/7
+  machine. **Auto-detect is rejected on evidence, not taste:** live probe found
+  a **fan trap** (mean `loudness_db` −13.451 track-weighted vs −17.395
+  section-weighted, 3.94 dB apart on the same-named measure, because both fact
+  grains hang off `dim_tracks` on one key — and PBI relationships are
+  single-column, so `fact_section` cannot relate on its composite PK); **four
+  relationships orphaned by design** (`duplicate_flags.duplicate_id` →
+  `dim_tracks` is **0 of 172 present**, twins being excluded from
+  `canonical_ids()` by construction; `primary_artist_id` has 55 missing, which
+  would silently drop 55 tracks from every artist-sliced visual); a **hidden
+  M:N** (`artist_names` comma-joined, 261 of 1,913 multi-artist); and two
+  non-conformed artist dimensions, neither a subset of the other. An
+  auto-generator emits four broken FKs; a human declares them **unenforced with
+  a required reason**, and that distinction IS the deliverable. Dictionary is
+  ~40% built already (83 raw-feature + 15 catalog + 93 gold column descriptions
+  exist); what is missing is **table-level** metadata and **declared**
+  relationships. Contract lives at `contracts/warehouse.yml`; a 27th audit flag
+  `CONTRACT_DRIFT` asserts it matches disk *and* that each unenforced
+  relationship is still orphaned for its stated reason.
+
+- **D-82 — the private `audio_data_mart` repo is DECLINED; only the harness
+  extraction survives the split, 2026-08-13.** Live-probed: `.git` is **26 MB**
+  against `data/` at **985 MB** — the pipeline is **1/38th the size of one
+  snapshot of its own output**. `feature_cache.db` grows at 11.4 KB/track, so it
+  becomes **uncommittable at ~8,800 tracks** against GitHub's 100 MB per-file
+  block — 4.6× the current corpus and **0.9% of the way to the stated goal**.
+  Parquet is compressed binary, so every rebuild is a fresh blob with zero delta
+  compression, and marts rebuild after every drain; LFS versions each rebuild
+  too and its free tier is exhausted in about a week. It would also **fail
+  open**: `test_docs_freshness.py:71` `pytest.skip`s when `data/feature_cache.db`
+  is absent, so the test written to stop README numbers rotting becomes a no-op
+  while CI stays green; `test_dedup_golden.py:137` shares the coupling, and the
+  26-flag audit resolves paths from the repo root. `gh repo view` confirms this
+  repo is **already PUBLIC**, so moving data out unpublishes nothing.
+  `export_gold()` run twice into two temp dirs produced **3/3 byte-identical
+  sha256** this session — the data is provably rebuildable, and committing it
+  asserts the opposite. **What survives:** `vercillo_analytics` as a
+  shared-HARNESS repo (= Track E1, no data). **What replaces the rest:** the
+  derived DuckDB file (D-81) for connectability, `backup_cache.py` to a private
+  bucket for durability, `staging/snapshot_date=…` per `docs/SCALING.md` for
+  versioning, and `built_by_commit` stamped into every mart so a rebuild can
+  name the pipeline SHA that produced it.
+
+- **D-83 — SLAs are FRESHNESS/QUALITY SLOs; there is NO availability SLO,
+  2026-08-13.** An availability promise on a deliberately on-demand host
+  measures the owner's laptop habits with a stopwatch. Five measurable SLOs, all
+  live-probed today: **quality** 26/26 warehouse flags FALSE per commit (exists;
+  only new work is recording it per commit for a trend); **extraction success**
+  rolling-30-day ≥85%, currently **89.0%** (2,003/2,251) and surfaced nowhere;
+  **freshness** every mart ≤24 h after the last drain — **only 1 of 16 marts
+  carries `built_at_utc` today**, and the existing checks are *agreement*-based,
+  so two planes can agree while both are a month old; **latency** enqueue→
+  analysed p95 ≤60 s while a worker runs — **not computable today**, the only
+  available pair gives p50 942.8 s because it includes queue wait, i.e. the
+  metric on hand is wrong by **64×**, fixed by one forward-only `started_at`
+  column; **reproducibility** byte-identical gold rebuild, verified 3/3 this
+  session but asserted by nothing.
+
+- **D-84 — LLM playlist classification is DECLINED as specified; it inverts a
+  repo-wide invariant and loses to a free baseline where it matters,
+  2026-08-13.** Benchmarked live on the RTX 4070 Ti at MPD's real shape:
+  **354 playlists/hr → 118 days** for 1M; `num_predict=256` returned **0/5
+  usable at 33 s each** (the thinking model burns the budget and returns empty)
+  — and unlike the chat surface, a batch labeller has **no D-5 fallback**, so
+  that is a silent 0%-yield run costing ~46 h before anyone notices.
+  `qwen3:8b`, the injection-GATED tools model, **timed out past 300 s and cannot
+  do the job**, so the classifier would run on `gemma4:e4b` — the model
+  `config.py` notes "OBEYS token-injections" — fed 1M attacker-authored playlist
+  titles. **The structural argument:** the LLM's only real edge is playlists
+  with uninformative titles and artists Spotify does not know — the obscure
+  tail — which is exactly where a 4B local model knows least, its genre priors
+  being web text about popular artists. **Label quality is highest precisely
+  where it is needed least.** The free baseline already exists (`dim_artists`
+  genres via `artist_rollup`; a 66M-row majority vote in DuckDB is minutes).
+  Genre is also not a clean target — live probe: **900 artists · 468 (52%) with
+  any genre · 231 distinct strings · 84 (36%) singletons · median 1 genre**, so
+  macro-F1 over 231 classes is noise. **And the invariant:** across every LLM
+  surface here, canonical names are DERIVED FROM MEASUREMENTS and the model only
+  writes prose around them (`classify()`'s docstring: the model "may not rebrand
+  the listener"). An LLM-assigned genre would be the first model-generated
+  string to become a canonical, joinable dimension value. **If ever revisited,
+  the gate is a κ pre-test:** 30 playlists labelled twice on different days
+  against a closed 12–20 class taxonomy, **Cohen's κ ≥ 0.6 or stop** — one hour
+  that can save 118 days.
+
+- **D-85 — the genuinely new agentic work is OBSERVABILITY, not a batch loop,
+  2026-08-13.** A `for` loop over an LLM is not an agent, and the real agent
+  already ships (MCP server over gold; depth-3 tool loop over five semantic
+  marts; pinned schema card; SELECT-only guard; 5 s watchdog; one corrective
+  retry on citation failure; honest degradation with the transcript preserved;
+  a binary never-averaged injection gate). Two items, both reading data already
+  being written: **(1) `/chat-quality`** — the tool loop already preserves
+  `transcript`, `raw`, `depth` and tags `tool_loop_degraded`, and **nothing
+  reads it**; "here is my agent's degradation rate and the queries that cause
+  it" is Track A's discipline applied to the agent. **(2) Two verified injection
+  holes, true today:** `ChatDataTools.render_result()` does **not** call
+  `_neutralize` (the SQL RESULT block feeds attacker-reachable names straight
+  back to the model, defended today only by contract prose), and
+  `src/agent/mcp_server.py` has **zero** neutralization and **zero** injection
+  eval while exposing `query_warehouse` at `max_rows=200`. Grow `injection_v1`
+  5 → 12, binary or the gate fails. Also standing: the golden eval harness, the
+  cluster-description grader and the injection gate are all built and **rendered
+  nowhere** — surfacing the injection gate's pass/fail alone is a stronger
+  artifact than any new chart.
+
 ## Sequence — Vision D (owner-approved interleave, D-29)
 
 - **Phase 1 — bugs + quick wins** (fast, mostly frontend, high-value):

@@ -1,20 +1,17 @@
-# Phase 2 — the roadmap after the demo
+# Phase 2 — the platform phase
 
-**Written 2026-08-12, at the end of the session that made the project
-demonstrable.** Phase 1 is complete in the sense that mattered: a colleague can
-open a link, find the interesting parts without narration, and leave with the
-right impression of what was built.
+**Ratified 2026-08-13** (orchestrated grill: data-platform · webapp · llm-rag ·
+research · agile-coach; every figure below live-probed or cited). Supersedes the
+2026-08-12 "five doors" draft, which is preserved as the *conditions* half of
+this document — the doors were right about what makes work worth starting; this
+version says which ones the owner chose and why.
 
-This document exists because the backlog that carried Phase 1 is **gone** —
-D-75 declined Phase 5 and parked the ML track, and the remaining epics are
-blocked or cut for stated reasons. Anything after this is a new commitment, and
-should be made deliberately rather than by picking up whatever was left in a
-list built for a different goal.
+Decisions: **D-76…D-85** in [`VISION_SPECS.md`](VISION_SPECS.md).
 
-> **The honest starting position: you do not have to build anything.** The
-> project demonstrates what it was meant to demonstrate. Every track below is
-> optional and each one names the door it opens, so the choice is about which
-> door you want.
+> **Phase 2 is a PLATFORM phase, not a scale phase.** Everything the owner asked
+> for — a datamart he can explore in Power BI, an ERD, a data dictionary, SLAs,
+> control over the models and the data, a cleaner product — is reachable
+> **without MPD, without a repo split, and without a million tracks.**
 
 ---
 
@@ -23,118 +20,138 @@ list built for a different goal.
 | | |
 |---|---|
 | Corpus | ~1,900 analysed tracks · ~900 artists · 83 features each |
-| Surfaces | library · song · **83-feature drill-down** · artists · artist deep-dive · explore · analytics · **eras** · chat · **how-it-works** · MCP server |
-| Warehouse | staging → cleansed → modeled → 15 marts, **two fact grains** |
+| Surfaces | library · song · 83-feature drill-down · artists · artist deep-dive · explore · analytics · eras · chat · how-it-works · MCP server |
+| Warehouse | staging → cleansed → modeled → 16 marts, **two fact grains** |
 | Gates | ~1,000 tests · 26 data-quality flags · route × persona matrix · docs whose numbers are generated |
 | Models | clustering (null-tested, real but weak) · similarity (evaluated, whitening shipped) |
 | Deploy | one click, with a `Code STALE` line that cannot lie |
 
-**What is deliberately absent**, each for a recorded reason: Phase 5
-AcousticBrainz (D-75), the ML track (label-limited, D-75), MPD (licence,
-verified twice), FAISS vector search (deleted, `DELETIONS.md`), threaded
-acquisition (D-74, measured), Spark at scale (no real data to justify it).
+---
+
+## The measured ceilings this phase is built around
+
+Live-probed 2026-08-13 unless cited. These are the numbers that reshaped the
+owner's proposal.
+
+| Quantity | Measured | At 1M tracks |
+|---|---|---|
+| Extraction, p50 (journal #69, n=1,879) | 14.7 s/track | **170 days continuous** · 2.8 yr at 4 h/day |
+| `data/` footprint | 502.9 KB/track | ~492 GB · **5.76 TB** YouTube egress |
+| `all_features()` | 1.32 s, 10,956 B/track | **11 GB RAM · 11.2 min per call** |
+| Mart rebuild | 1.96 ms/track | 32.7 min |
+| Similarity (`math.dist` scan) | 7.7 ms | **~4 s per query** |
+| LLM playlist classify (gemma4:e4b, 66-track) | 354/hr | **118 days of GPU** |
+
+> **The serving ceiling is ~15k tracks** — 7.8× headroom, not 523×. Any corpus
+> target above it contains an uncosted re-platform.
 
 ---
 
-## The five doors
+## The ratified sequence
 
-Each track states the **condition that makes it worth starting**. If the
-condition is not true, the track is not ready — that is the point of writing
-them this way rather than as a priority list.
+**S0 → S1 → S2 → S3 → S4 → S5 → S6 → S7.** ~11 sessions. S0 blocks everything.
 
-### Track A — Reliability & auditability *(the interview door)*
+### S0 — Stop the leak *(1 session, BLOCKING)*
 
-**Start if:** you want the platform-engineering story to be the strongest thing
-in the repo.
+`privacy.html:19` promises "never written to a database"; every authed
+`/dashboard` load persists 150 track and artist names into the shared corpus
+(`app.py:359-360`, `:456`), and both `/library` and `/queue` are public — the
+latter with a 30-second auto-refresh rendering names in worker FIFO order.
 
-The one unsurfaced asset left. `track_provenance` covers ~97% of the corpus and
-`extraction_jobs` records a **~11% failure rate** that has never appeared
-anywhere.
-
-| Slice | What it builds | Proves |
-|---|---|---|
-| A1 | `/reliability` — coverage, failure rate by cause, matcher-confidence distribution | you measure your own pipeline's failures |
-| A2 | Dead-letter view: the 248 failed jobs, *why*, and what a retry would cost | you treat failure as data, not noise |
-| A3 | Freshness SLA per mart — built_at, staleness, what depends on what | lineage as a product surface, not a diagram |
-
-**Effort:** ~2 sessions. **Risk:** low, all read-only.
-**Why it's first among equals:** *"here is my 11% failure rate"* is the single
-most credible thing a platform candidate can put on screen, and almost nobody
-does it.
-
-### Track B — Label supply, then the ML revival
-
-**Start if:** you have imported 50+ curated playlists, or a second person's
-library is in the corpus.
-
-The ML track was parked because the constraint was **measured** as label
-supply, not modelling: 29 curated playlists give 93 seeds in the stratum that
-matters, which cannot adjudicate a feature change. Nothing about the model has
-changed; the evidence base is simply too thin.
-
-| Slice | What it builds |
+| | |
 |---|---|
-| B1 | Bulk curated-playlist import (public playlists by URL), with the library-dump filter |
-| B2 | Re-run the harness; the delta on the obscure stratum is the whole result |
-| B3 | Only if B2 shows the stratum has real power: revisit feature selection through `nested_feature_selection()` |
+| Build | `corpus_source` on the **metadata** writers (`track_meta`, `playlist_tracks`, `extraction_jobs`); public surfaces render owner rows only; aggregates keep the full population |
+| Copy | rewrite `privacy.html` to be **true** and **derived** (TTL from `config`, retention from the constant, an explicit "what a login writes" paragraph); fix `index.html:72`; decide `/queue` — gate it or de-name it |
+| Tripwire | seed a pilot-user session, run a stubbed dashboard build, assert an **anon** `GET /library`, `/artists`, `/queue` contains none of their names |
+| Owner gate | does a pilot user's audio still get extracted into the shared feature store (song-keyed features genuinely are not personal) while only *metadata* is scoped? |
 
-**Effort:** 1 session for B1–B2. **Do not skip B2.** The reason to import
-playlists is to find out whether more labels change the answer, and if they
-do not, B3 must not happen.
+### S1 — The contract *(1.5 sessions)*
 
-### Track C — Scale, legitimately *(the Spark door)*
+`contracts/warehouse.yml` — per table: grain in words, primary key (composite
+supported), owner, refreshed_by. Per relationship: cardinality and
+`enforced: true|false` **with a required `reason` when false**. Per column:
+description, unit, direction, caveat.
 
-**Start if:** you want a distributed-compute artifact and are willing to build
-the fence first.
+One generator emits three artifacts: `docs/DATA_DICTIONARY.md`, a Mermaid ERD,
+and the DuckDB DDL. Column descriptions are **~40% already built** (83 raw
+features + 15 catalog + 93 gold columns). What is missing is table-level
+metadata and declared relationships.
 
-ListenBrainz publishes a **CC0 Spark-shaped dump**, joinable through the ISRC
-bridge that D-70 already put at 100%.
+**New audit flag #27 — `CONTRACT_DRIFT`:** fails when the contract disagrees
+with the Parquet on disk, *including* asserting each `enforced: false`
+relationship is **still** orphaned for its stated reason. The day
+`duplicate_flags.duplicate_id` becomes resolvable, you learn it is a population
+change, not a fix.
 
-⚠️ **The fence is not optional and comes first.** `canonical_ids()` is a single
-population definition feeding percentiles, the KMeans fit, `corpus_facts` and
-the chat; and `ExtractionJob` has **no source column**. Enqueue external ids and
-the worker writes them into `track_features`, silently re-fitting the clustering
-so every visitor's archetype changes with no error.
+### S2 — The BI serving layer *(1.5 sessions)*
 
-| Slice | What it builds |
-|---|---|
-| C0 | **The fence** — separate lake + DB, `corpus_source` at enqueue *and* persist, an `EXTERNAL_LEAKAGE` audit flag, and a tripwire asserting mart row counts and all 13 similarity-column medians stay bit-identical when an external row is inserted |
-| C1 | ListenBrainz intake, MBID → ISRC → bridge key, with a coverage report |
-| C2 | The genuine Spark job — full within-playlist self-join, ~10⁹ interaction rows |
+`scripts/export_bi.py` → `data/bi/vercillo.duckdb` from the same Parquet marts,
+reusing the DuckDB-over-Parquet pattern already in `warehouse_agent.py:140-167`.
+**ADR-007** written so the ADR-006 extension is explicit rather than assumed.
 
-**Effort:** ~3 sessions. **Honest caveat:** even at that scale one machine
-finishes in hours. The artifact is the *pipeline*, not the necessity.
+Ship a `.pbit` template with relationships **and grain-safe measures**
+pre-declared — nobody should be able to drag a raw `loudness_db` across the
+3.94 dB fan trap between the track and section grains.
 
-### Track D — Product depth *(the "you built that?" door)*
+### S3 — Reliability + SLOs *(2 sessions)*
 
-**Start if:** the demo goes well and people ask for their own.
+`/reliability`: **89.0% extraction success** (2,003/2,251), failure-by-cause,
+matcher-confidence distribution, and the 248-job dead-letter view — the single
+most credible thing a platform candidate can put on screen.
 
-| Slice | What it builds |
-|---|---|
-| D1 | Analyse-on-stage: a demo-safe path to queue an unanalysed track and watch it appear in ~15 s |
-| D2 | More PKCE seats, or a queue-and-notify flow for people without one |
-| D3 | Chat warm-start + seeded example questions as buttons — the cold-model latency is the demo's biggest live risk |
+Plus the SLO plumbing: `built_at_utc` + `built_by_commit` in `_write_atomic`
+(today **1 of 16 marts** carries a build stamp), a forward-only `started_at` on
+`extraction_jobs` (the latency metric available today is wrong by **64×**), a
+`MART_STALE` age-based flag (current checks are *agreement*-based, so two planes
+can agree while both are a month old), and a test asserting the byte-identical
+gold rebuild that currently holds unasserted.
 
-**Effort:** 1–2 sessions. **Highest wow-per-hour of anything here**, and the
-least architecturally interesting. That trade is the point.
+### S4 — `/platform`, read-only *(1.5 sessions)*
 
-### Track E — The harness itself *(the meta door)*
+Everything below is **data the repo already writes and nothing reads**: worker
+heartbeat + queue health, mart inventory + freshness, the model registry from
+`cluster_models` (including trained-but-not-promoted), the dead-letter queue,
+provenance coverage, `chat_log` observability, and the **eval results** —
+`evalset.py`, `clustereval.py`, `injectionset.py` have no consumer anywhere in
+the app.
 
-**Start if:** you want the transferable artifact rather than the music one.
+**Security, non-negotiable:** slice is 100% read-only; gate with `_is_owner`
+**before** any existence check (a 404-on-unknown / 303-on-unauthorized split is
+an enumeration oracle); **no `app.mount()`** — a mount is invisible to
+`APIRoute` enumeration and would leave gate coverage green over an ungated
+console; `markupsafe.escape` inside every `|safe` builder, since the dead-letter
+panel renders yt-dlp output; absent-safe empty states, never a 500. Fix
+`_is_owner`'s silent-redirect-on-Spotify-outage first, or the console is dark
+during the incident it exists to diagnose.
 
-The most reusable thing built here is not the pipeline — it is the **way it was
-built**: session memory, a numbered decision log, an engineering journal of
-surprises, generated documentation, a director review that red-teams the
-author, and a quality ledger tracking how defects were found.
+### S5 — Label supply *(1 session)*
 
-| Slice | What it builds |
-|---|---|
-| E1 | Extract the harness as a standalone template repo (`repo-bootstrap` already gestures at this) |
-| E2 | A written case study on AI-assisted engineering discipline, using this repo's own reversals as evidence |
-| E3 | The `grill-me` loop run properly, with the gaps fed back here |
+Bulk curated-playlist import by URL with the library-dump filter, then **re-run
+the harness and report the delta on the 93-seed obscure stratum.**
 
-**Effort:** 1–2 sessions. **This is the one most likely to matter at work**,
-because colleagues can use it and a music corpus is not transferable.
+**Do not skip the re-run.** The reason to import playlists is to find out
+whether more labels change the answer; if they do not, feature work must not
+follow.
+
+### S6 — Copy scrub + freshness stamps *(1.5 sessions)*
+
+One stated rule: **keep sentences about the data's limits; cut sentences about
+the project's construction.**
+
+Plus `src/webapp/freshness.py` — `stamp(kind, artifact)`, one function per
+clock, rendered through a single `_macros.html` macro. **Per-builder, never a
+Jinja global**: there are four different clocks (fetch, extraction, mart build,
+model promote) and a single site-wide "as of" would be a lie for three of them.
+A stamp not derived from the artifact it describes is a new drift source.
+
+Tripwire: every route rendering a corpus-derived number must render the `asof`
+marker.
+
+### S7 — The harness repo *(1–2 sessions)*
+
+`vercillo_analytics` — the session loop, decision log, journal, quality ledger,
+shared tools and orchestration YAML. **No data.** The one third of the proposed
+split that survives, and the most transferable artifact here.
 
 ---
 
@@ -142,36 +159,36 @@ because colleagues can use it and a music corpus is not transferable.
 
 | Not doing | Reason |
 |---|---|
-| Phase 5 AcousticBrainz | D-75 — 7 sessions and 3 owner gates for a number no colleague asks about |
-| MPD | Licence, verified twice; also 39% of the corpus post-dates its 2017 freeze |
-| Re-adding FAISS | Exact k-NN is 7.7 ms; revisit at ~25k tracks, and prefer `pgvector` over a sidecar index |
-| Threaded acquisition | D-74 — measured: ~75–80% of the per-track budget is local CPU, and the queue is empty |
-| More tests for their own sake | ~1,000 with CI green is past the point of return |
-| Instrumentalness, K4, K5/K6, Epic M | Blocked or appetite-gated, unchanged |
+| MPD intake | Licence verified **three times**; owner's approval document not yet read (D-78). Off the critical path until the clause can be quoted. Also US-only, EU-excluded, frozen Nov-2017 — a coverage argument no licence can cure |
+| The 1M-track gate | D-77 — 170 days of CPU / 118 days of GPU, and it does not unblock what it gates (constraint is label supply) |
+| Private `audio_data_mart` repo | D-82 — uncommittable at ~8,800 tracks, breaks two guard tests **open**, and the repo is already public |
+| LLM playlist classification | D-84 — loses to a free baseline exactly where it matters, and inverts the derive-canonical-names invariant |
+| An availability SLO | D-83 — incoherent on a deliberately on-demand host |
+| Power BI service publishing | Needs Pro, and egresses personal listening data to a cloud tenant. Desktop-local keeps the whole value |
+| Global artist/song name scrub | D-79 — inventoried route by route; leaves a statistics demo and deletes the provenance artifact |
+| Deleting the engineering record | D-80 — the roadmap's own most-transferable asset; promote it (E2) instead |
+| Phase 5 AcousticBrainz · threaded acquisition · re-adding FAISS | D-75 / D-74 / `DELETIONS.md`, unchanged |
 
 ---
 
-## How to choose
+## Still open — the owner's to answer
 
-Run **`/grill-me`** first. It is designed to end with a list of *questions you
-could not answer because the work does not exist yet* — and those are better
-roadmap input than anything written in advance, including this document.
-
-If you want a recommendation without that: **A → E → D**. Reliability is the
-most credible thing you can show a platform interviewer, the harness is the
-most transferable thing you can show a colleague, and product depth is the most
-fun. B and C are both real, and both should wait for their condition to be true
-rather than being started because they are the biggest.
+1. **The approval document.** Which of the four programs, and can the grant
+   clause be quoted? Until then: download-access-only. *(D-78)*
+2. **Pilot-user audio.** Does a pilot user's audio still enter the shared
+   feature store while only metadata is scoped? *(S0's owner gate)*
+3. **Primary audience for the next three months** — hiring managers, colleagues
+   at work, or yourself as a user. Different answers reorder S3/S4 against S6.
 
 ---
 
 ## The rule this project earned
 
-Every track above states what would make it worth starting, and several state
-what would make it *not* worth finishing. That is the discipline Phase 1
-actually taught — measured in a session where a 14% improvement was rejected
-because an untouched holdout said −11%, and a spec's ten invariants were
-declined because nobody had measured its one premise.
-
 > Do not start a track because it is next. Start it because its condition is
 > true, and stop it when the evidence says stop.
+
+Phase 2 keeps it. S5 states what would make it not worth finishing. S1's
+contract records *why* a relationship is unenforced rather than hiding it. S3
+publishes the failure rate rather than the success rate. And the one item the
+grill could not resolve — the licence — is written as a question with a stated
+working assumption, not as an answer.
