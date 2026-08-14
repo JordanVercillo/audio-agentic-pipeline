@@ -52,6 +52,37 @@ Phase 3 scope string: `"user-top-read playlist-read-private playlist-read-collab
 
 **Dev-mode constraints that shape the feature:** playlist ingestion in dev mode is effectively **"the authed user's own + collaborated playlists."** Arbitrary public playlists yield metadata without items; editorial/algorithmic playlists are inaccessible outright. Design the UI around "import from *your* playlists," not a paste-any-playlist-URL box.
 
+> ### ⚠️ CORRECTED 2026-08-14 — the paragraph above is WRONG about public playlists
+>
+> The docs still say `items` is *"only available for playlists owned by the current
+> user or playlists the user is a collaborator of"* (re-read 2026-08-14, unchanged).
+> **The live API does not behave that way.** Probed twice on the owner's dev-mode
+> PKCE token, once by the data-platform consult and once independently:
+>
+> ```
+> token user: jordan_vercillo
+> playlist 3lVzlSt4PkFeBkot8DMlTZ (owner ordago13, 471 tracks, NOT ours)
+>   GET /playlists/{id}          → OK
+>   GET /playlists/{id}/items    → OK; offset=400 returns 50, next=True
+> playlist 37i9dQZF1DXcBWIGoYBM5M (editorial)
+>   GET /playlists/{id}/items    → 404 Resource not found
+> ```
+>
+> **The real restriction is EDITORIAL/ALGORITHMIC ONLY.** User-created public
+> playlists are fully readable and page to depth. `GET /users/{id}/playlists` is
+> genuinely removed, so you cannot *enumerate* a stranger's playlists — but you
+> can read any one you have the id for, which is what a paste-a-URL box needs.
+>
+> **Blast radius of the stale claim:** it shaped `playlists_mod.importable_ids`
+> (own+collaborative only) and it is why PHASE2_ROADMAP's S5 was written as
+> "bulk curated-playlist import" scoped against an impossibility that is not one.
+> Both are corrected under **D-86**.
+>
+> **Do not delete the original paragraph.** It is the record of a premise that
+> aged — the journal-#61 class — and the correction is only legible next to it.
+> Re-probe before relying on this: one account, dev mode, 2026-08-14. If Spotify
+> later enforces what it documents, the URL-import path dies with a mid-walk 404.
+
 **⚠ FLAG (repo code vs current docs):** three drift points in `src/ingestion/fetchers.py` —
 1. `fetch_user_playlists` reads `pl["tracks"]["total"]` (line 420); the live docs now mark `tracks` Deprecated → read `items.total` with `tracks.total` fallback (deprecated-but-present, the popularity pattern).
 2. `fetch_playlist_tracks` passes `limit=min(limit, 100)` (line 452) — the successor endpoint's max is **50**; over-asking may error or silently clamp depending on path. Set 50.

@@ -923,6 +923,111 @@ regression test on the seed→targets mapping.
   nowhere** — surfacing the injection gate's pass/fail alone is a stronger
   artifact than any new chart.
 
+- **D-86 — public user-created playlists ARE readable; the documented restriction
+  is EDITORIAL-ONLY. Reverses the premise S5 was built on, 2026-08-14.** Probed
+  twice on the owner's dev-mode PKCE token: a stranger's public playlist
+  (`3lVzlSt4PkFeBkot8DMlTZ`, owner `ordago13`, 471 tracks) returns metadata AND
+  items, paging to `offset=400` with `next=True`; the editorial
+  `37i9dQZF1DXcBWIGoYBM5M` **404s** on items. The reference page still says
+  *"only accessible for playlists owned by the current user or playlists the user
+  is a collaborator of"* — **the docs are wrong for user-created playlists.**
+  `GET /users/{id}/playlists` IS genuinely removed, so a stranger's playlists
+  cannot be ENUMERATED; but any playlist whose id you hold can be READ, which is
+  exactly what a paste-a-URL box needs. Correction written into
+  `docs/SPOTIFY_API_RESEARCH.md` §2 **beside** the wrong paragraph, not over it
+  (journal #61 class — the record of an aged premise is only legible next to the
+  premise). **Re-probe before relying on it:** one account, one day, dev mode; if
+  Spotify enforces what it documents, URL import dies as a mid-walk 404, which
+  the driver handles as a stall rather than a crash.
+
+- **D-87 — no playlist size cap; the growth problem is SOURCE, not the driver
+  (owner ruling + measurement, 2026-08-14).** Owner: *"There should be no cap.
+  Allow users to upload and extract ANY playlist no matter the size, just in
+  chunks."* Recorded because it was nearly mis-implemented: `PLAYLIST_IMPORT_CAP
+  = 50` is a **per-click chunk size**, not a size limit (skip-then-cap page-by-
+  page walking with a resume offset derived from `len(known)`), and
+  `MAX_CURATED_PLAYLIST = 200` is an **eval** filter in `model_eval.py`, unrelated
+  to ingestion. The two were conflated in-session and must not be again.
+  **The measurement that reorders the work:** the owner's account holds **97
+  playlists**, `fetch_user_playlists` returns **50** (`limit=50`, no paging loop),
+  so **40 importable playlists / 1,580 memberships are invisible** — and a direct
+  POST for one fails the membership gate with "That playlist isn't one you own",
+  a false accusation. One paging loop is the cheapest growth lever available.
+  Also corrected: the "309 unanalysed playlist tracks / 76 free minutes" claim
+  made earlier in the session is **wrong** — they are **176 dead-lettered + 133
+  dedup twins, ZERO queueable**. The twins are covered by their canonical and
+  should render as such, not as pending work.
+
+- **D-88 — the import→extraction coupling is unbounded once a human stops
+  clicking, 2026-08-14.** `app.py:1667` enqueues in the same request as the
+  import; there is no split. The 50-track cap is the **only** governor, and it
+  governs by requiring a click. At the measured importable-playlist size (50.4
+  tracks) and intra-library overlap (18.4%), **500 playlists = ~20,563 distinct
+  tracks = 84 h continuous / ~95–100 h with the 11% retry tax = 21–25 days at the
+  owner's 4 h/day duty cycle**, 10.3 GB, corpus 22,528 = **1.5× the serving
+  ceiling**. Curated public playlists (~100 tracks) make it 167 h and 2.8×.
+  **Therefore any automatic driver MUST replace the cap with a queue-depth water
+  mark** — one chunk per 30 s poll enqueues 100 tracks/min against a **4.08
+  tracks/min** drain, a **24.5× runaway**. **Corpus target: 8,000 analysed, with
+  a mandatory stop-and-measure at 4,000.** 15k is not a target but a wall: mart
+  rebuild reaches 29.4 s there, which IS the poll interval, so the worker stops
+  draining while it rebuilds. Own library supplies at most ~1,150–1,400 of the
+  6,035 needed — the target is unreachable without D-86's source expansion, and
+  that dependency is stated rather than hidden.
+  **Unresolved, and it gates the spend:** the consult measured `all_features()`
+  at 0.21 s warm / 2,376 B per track against the roadmap's 1.32 s / 10,956 B
+  (probably cold-vs-warm and different byte accounting). The 15k ceiling rests on
+  the larger figure. **Re-measure the rebuild chain end-to-end at 4,000 tracks
+  before committing 25 days of worker time to 8,000.**
+
+- **D-89 — fairness is one ORDER BY, and the migration window is NOW,
+  2026-08-14.** `claim_next` is strict global FIFO (`ORDER BY requested_at`), so
+  under a driver head-of-line blocking becomes unbounded — a 5,000-track playlist
+  starves a 20-track import indefinitely. Fix: `origin_kind` / `origin_key` /
+  `origin_rank` on `extraction_jobs`, ordering by **`COALESCE(origin_rank, 0)
+  ASC, requested_at ASC`**. That single sort is interleaved fair queuing with no
+  scheduler, no counters, no locks — round *r* serves rank *r* of every origin,
+  so the 20-track import finishes in 20 rounds regardless. `origin_rank` sources
+  from `playlist_position`, which `iter_playlist_track_pages` **already computes
+  at `fetchers.py:572` and `remember_playlist_tracks` discards**; persist it as
+  `PlaylistTrack.position`. **The hazard:** SQLite sorts NULLs FIRST, so ordering
+  by a raw `origin_rank` sends every pre-existing queued job to the head of the
+  queue — hence `COALESCE`, plus a tripwire seeding NULL legacy rows beside two
+  ranked origins. **The queue is empty right now (0 queued, 0 running), so this
+  migration is zero-risk today and reorders in-flight work if deferred.**
+  Declined for v1: a `priority` lane column — it invites cross-class starvation
+  the rank-interleave does not have, and the fix is an aging term nobody will
+  tune. One fairness mechanism at a time.
+
+- **D-90 — the MPD's residual value is the PROTOCOL and the FINDINGS, not the
+  data; and the literature answers two open questions, 2026-08-14.** Researched
+  inline (RecSys Challenge 2018 analysis, arXiv:1810.01520). The challenge's
+  evaluation design — ten seed conditions (title-only, +1/5/10/25/100 first
+  tracks, +25/100 **random** tracks) scored on R-precision, NDCG and clicks — is
+  published and **reproducible on our own corpus, legally, today**; our harness
+  currently measures one condition. Top-10 code is on GitHub per the paper's
+  Tables 2–3 (code is not data). **Four findings that bear on this repo:**
+  (1) **Content features barely helped at scale** — the creative track (external
+  data allowed) scored 0.2233 vs the main track's 0.2241, *"marginally worse"*,
+  and the winner `vl6` added the full Spotify audio-feature panel for **"no
+  substantial and consistent improvement"**. (2) **But KAENEN found the
+  condition where audio DOES help** — re-ranking by acoustic centroid distance
+  applied ONLY when the seed playlist's audio-feature standard deviation fell
+  below a threshold, i.e. audio is a *conditional* signal gated on acoustic
+  coherence. That is the same shape as our own measured 7×-on-obscure result, and
+  it means the field's null result and our positive one are compatible.
+  (3) **The answer to the library-dump question is IDF weighting, not exclusion**
+  — KAENEN downweighted tracks appearing in many playlists to alleviate
+  co-occurrence popularity bias. Preferred over `MAX_CURATED_PLAYLIST`'s hard
+  cut, **but it changes the recorded recall@10 of 0.0534 and breaks
+  comparability, so it is the owner's call and is NOT ratified here.**
+  (4) **Playlist titles failed** — *"The submitted solutions could not
+  effectively use playlist titles"*, and models scored **worse** when the title
+  was supplied (overfitting on training-set titles). 113 teams with a million
+  playlists could not extract reliable signal from titles, which independently
+  corroborates **D-84**. Not replicable at our scale: matrix factorization and
+  neural playlist embeddings need the million playlists, not the method.
+
 ## Sequence — Vision D (owner-approved interleave, D-29)
 
 - **Phase 1 — bugs + quick wins** (fast, mostly frontend, high-value):
