@@ -197,6 +197,69 @@ split that survives, and the most transferable artifact here.
 
 ---
 
+## The 2026-08-15 re-scope — what the app is FOR
+
+**Ratified D-91…D-98** after three consults, every figure live-probed. The owner
+resolved a tension this document had been carrying: the app was trying to be a
+personal tool *and* a corpus-scale statistics demo on 1,900 tracks, and those
+pull against each other.
+
+> **The rows you SEE are yours. The population you are COMPARED against is the
+> whole analysed set, named on screen.**
+
+Neither half works alone. Per-viewer scoping by itself kills every comparative
+surface (a pilot library is ~39–150 tracks; at that n a percentile is noise, the
+signature is a z of a mean against its own mean, `/eras` misses its
+20-per-decade floor). A shared population by itself is the status quo the owner
+objected to. Together they fix the real defect — corpus claims rendered in a
+personal voice with the population unnamed.
+
+### The three new facts that reshape the build
+
+| Finding | Consequence |
+|---|---|
+| **`corpus_source` cannot express ownership** — it is a first-writer stamp, so the owner loses a song the day a colleague logs in first (D-92) | S0 grows a **membership fact at (user × track)**. One physical store, never per-user copies |
+| **"Add our Spotify key to the large dataset" is backwards** (D-93) | Build a reference table keyed by MBID and a **bridge** attaching ~60% of *our* tracks. The enriched dataset grows *our* rows |
+| **The planes are not in one feature space, and no download fixes it** (D-94) | The reference plane supplies **LABELS, never FEATURES**. Train our model on our 77 dims to predict AcousticBrainz's 18 label families |
+
+### The re-sequenced plan
+
+**S0′ → S1′ → R0 → R1 → R4 → R2 → S3 → S6′ → S2′ → S4 → R3 → S7** — ≈17.5
+sessions against the ratified ≈16. The reference plane is **roughly free, paid
+for out of S5**.
+
+| Slice | Fate | Sessions |
+|---|---|---|
+| **S0′** leak fix **+ ownership** | Survives, bigger. Membership fact + `corpus_source` for provenance. Still **BLOCKING** | 1 → **1.5** |
+| **S1′** the contract | Bigger, and that is the win — add `plane: personal/shared/reference` per table; `CONTRACT_DRIFT` then enforces the *architecture*, not just columns | 1.5 → **2** |
+| **R0** the bridge | `ab_bridge.parquet` + MB client + four audit flags + the D-72 benign-duplicate branch. ~40 requests for the whole corpus | **1** |
+| **R1** the label plane | AB high-level for ~1,170 covered tracks: **~15 min of API calls**, then the 37 GB dump the same week as the durable asset | **1** |
+| **R4** the reliability gate | The four-clause bar written down, the **stability metric implemented**, both models re-judged, UI wording changed | **1** |
+| **R2** one supervised model, done right | Our 77 dims → one AB label family. Balanced accuracy + AUC held out, majority-class baseline printed beside it. The template every later ML section copies. **If it fails the bar, publish that** | **1.5** |
+| **S3** reliability + SLOs | Unchanged, promoted — "every ML section has a performance indicator" *is* this slice | **2** |
+| **S6′** copy scrub | Bigger and load-bearing: D-91 *is* a copy change | 1.5 → **2** |
+| **S2′** Power BI | Smaller — personal-only removes "whose data is this" from every measure | 1.5 → **1** |
+| **S4** `/platform` | Unchanged | **1.5** |
+| **R3** concordance harness | Tempo + key over the overlap; prototyped at n=77 (AGREE 75.3%, key EXACT 40.3%) | **1** |
+| **S5** acquisition | **Mostly CUT.** Keep **S5a** (1,580 invisible memberships — more truth-set than any import) and **S5b** (a defect fix). Park S5c–S5f | 5 → **1.5** |
+| **S7** harness repo | Unchanged, independent | 1–2 |
+
+### The model verdicts, re-measured 2026-08-15
+
+| Model | Number | Verdict (D-95) |
+|---|---|---|
+| Similarity, corpus-wide | recall@10 **0.0557** [0.0494, 0.0623] vs popularity **0.0821** | **Fails** — `beats_popularity: false` |
+| Similarity, obscure stratum | 0.038 vs 0.005, **7×**, non-overlapping CIs | **Passes** — re-label to name the stratum |
+| Clustering | silhouette **0.1765**, 0/20 shuffles reached it | Real. Say *"two broad tendencies"*; **p ≤ 0.048 is the floor for 20 shuffles**, and **drop z = 461.8** |
+| Cluster label stability | **never measured** | The decisive gap — R4 |
+| Drift bands | **noise at small n** (D-96) — 0.461 median at n=20 with zero true drift | Replace fixed brackets with a per-user permutation null |
+
+**Nothing is deleted** (owner, D-95). The eval artifacts — including the two
+reversals — are the strongest portfolio asset here; deleting a model deletes the
+evidence that it was measured.
+
+---
+
 ## What is NOT in Phase 2, and why
 
 | Not doing | Reason |
@@ -209,7 +272,11 @@ split that survives, and the most transferable artifact here.
 | Power BI service publishing | Needs Pro, and egresses personal listening data to a cloud tenant. Desktop-local keeps the whole value |
 | Global artist/song name scrub | D-79 — inventoried route by route; leaves a statistics demo and deletes the provenance artifact |
 | Deleting the engineering record | D-80 — the roadmap's own most-transferable asset; promote it (E2) instead |
-| Phase 5 AcousticBrainz · threaded acquisition · re-adding FAISS | D-75 / D-74 / `DELETIONS.md`, unchanged |
+| Phase 5 AcousticBrainz **as a feature source** | D-94 — only 3 of 77 dims are comparable, and no published Essentia↔librosa calibration exists. **AcousticBrainz returns as a LABEL source, which needs no comparability at all** |
+| The 589 GB AcousticBrainz low-level JSON dump | D-94 — does not fit (768 GB free, before decompression). The 37 GB high-level dump is the one |
+| Million Song Dataset | Its features are **Echo Nest = Spotify**; ingesting it would smuggle Spotify-derived acoustic features back in through a side door and break the project's central honesty claim. Same warning on FMA's bundled `echonest.csv` |
+| MusicBrainz genre tags | **CC BY-NC-SA 3.0, not CC0** — tags are supplementary data, so using them changes the licence class of the warehouse and infects derivatives with ShareAlike |
+| Threaded acquisition · re-adding FAISS | D-74 / `DELETIONS.md`, unchanged |
 
 ---
 
@@ -230,6 +297,13 @@ split that survives, and the most transferable artifact here.
 5. **Re-probe the public-playlist path before S5e** (D-86). One account, one day,
    dev mode, and it contradicts Spotify's own documentation. If they enforce what
    they document, URL import dies as a mid-walk 404.
+6. **Download the 37 GB AcousticBrainz high-level dump** — owner's hand, same
+   week as R1. The API has answered for 3.5 years past its announced shutdown;
+   R1 bootstraps from it, but a half-populated label plane that can never be
+   completed is the failure mode. *(D-94)*
+7. **Any `tempo_bpm` change off the back of R3 is a D-67 Tier-A re-extraction** —
+   ~1,965 × 14.7 s ≈ 8 hours, plus a cluster retrain, perceptual re-blend and
+   gold re-export. Owner signature required before R3's result is acted on.
 
 ---
 

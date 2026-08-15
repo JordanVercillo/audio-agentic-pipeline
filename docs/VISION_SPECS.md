@@ -1028,6 +1028,219 @@ regression test on the seed→targets mapping.
   corroborates **D-84**. Not replicable at our scale: matrix factorization and
   neural playlist embeddings need the million playlists, not the method.
 
+- **D-91 — the app becomes PER-VIEWER SCOPED with a SHARED, HONESTLY-NAMED
+  comparison base (owner, 2026-08-15).** The owner's reframe: *"our app should
+  remain separate and be a one-stop shop for a personal exploration of the
+  user's own data… trimmed down to only the songs that exist for the user."*
+  Two rulings that only work together:
+  **(a) The rows you SEE are yours** — every list surface (`/library`,
+  `/artists`, `/song` lists, recommendations) filters by the viewer's own
+  membership. **(b) The population you are COMPARED against is the whole
+  analysed set, named on screen** — *"compared with the N songs this system has
+  analysed"*, a claim about the SYSTEM, never about all music.
+  **Why both:** (a) alone kills every comparative surface, because a pilot
+  user's library is ~39–150 tracks and at that n a percentile is noise, the
+  acoustic signature is a z of a mean against its own mean (= 0 by
+  construction), `/eras` cannot meet its 20-per-decade floor, and similarity
+  ranks a 100-track pool. (b) alone is the status quo the owner objected to.
+  Together they fix the actual defect, which was never the statistics — it was
+  that corpus-wide claims were rendered in a personal voice with the population
+  unnamed. **Consequence recorded:** eight "features" — `energy`,
+  `danceability`, `acousticness`, `speechiness`, `brightness`, `punch`,
+  `dynamics`, `valence_proxy` — are percentile RANKS against the cached
+  population (`perceptual.py:71-88`), recomputed on every mart build, so they
+  **move when the corpus grows with no change to the audio**. Under (b) they
+  survive, relabelled as ranks. Under a per-user base they would have become
+  "loud for you" wearing the same name.
+
+- **D-92 — `corpus_source` is INSUFFICIENT for ownership; a membership fact at
+  (user × track) grain is required, 2026-08-15.** S0 as ratified adds
+  `corpus_source` to the metadata writers. That is a **first-writer stamp on a
+  dimension row** and cannot express two users owning the same song. **Concrete
+  failure the day it ships:** a colleague logs in, their `/dashboard` load
+  writes "Blinding Lights" first, the row is stamped `pilot`, and **the owner
+  loses a song from his own `/library`** — the personal surface silently shrinks
+  because someone else logged in first. Cosmetic under the old public-rendering
+  goal; a correctness bug in the core surface under D-91.
+  **The fix:** a membership fact keyed `(user × spotify_track_id)`, with
+  `corpus_source` kept alongside for provenance. **Do NOT split into separate
+  physical stores** — two users' copies of the same song must share one
+  `{id}.mp3` and one feature row, or every duplicate user costs another 14.7 s
+  of extraction and breaks ground rule 6's idempotency guard. One physical
+  store, one bridge key, a membership table that fences the population.
+  **Tripwire:** `test_ownership_survives_second_writer` — user A writes track T,
+  user B writes T, assert BOTH libraries still contain T.
+  Live baseline: 1,965 analysed tracks, **1,363 in the owner's playlists, 602 in
+  none**, and `track_meta` has **no owner column of any kind**, so "only the
+  user's songs" is not currently a computable sentence.
+
+- **D-93 — the architecture is TWO PLANES PLUS A BRIDGE, and the enrichment
+  direction in the ruling was backwards, 2026-08-15.** The owner asked to *"add
+  our Spotify key to the large dataset of songs."* **That is arithmetically
+  impossible** — a `spotify_track_id` only exists on a row fetched from Spotify,
+  and Developer Terms §IV.2.a.i separately bars training ML on Spotify Content.
+  The buildable mirror image: **a reference table keyed by MBID, and a bridge
+  attaching ~60% of OUR tracks to it.** The enriched dataset grows *our* rows.
+
+  | Plane | Grain | PK | Cadence |
+  |---|---|---|---|
+  | Personal (membership) | (user × spotify_track_id) | composite | on login |
+  | Shared song (features) | spotify_track_id | `spotify_track_id` | worker, append-only |
+  | **Bridge** | one row per **attempted** track, misses included | `spotify_track_id` | on demand |
+  | Reference (AB) | mbid | `mbid` | **NEVER** — frozen 2022-06-23 |
+
+  **Flow rules.** Reference → personal ALLOWED for *labels*, a model trained on
+  our features using their labels, and a per-track corroboration class.
+  **FORBIDDEN:** AB feature *values* entering `track_features`, the frozen
+  77-dim vector, or the 82-col set. Personal → reference **forbidden entirely**;
+  the reference table must never gain a `spotify_track_id` column.
+  **Enforcement is by construction, not convention:** different PK per plane,
+  `data/acousticbrainz/` outside the audit walker's warehouse root, and a new
+  audit flag failing if `spotify_track_id` appears under `data/acousticbrainz/`
+  or `mbid` appears anywhere under `data/warehouse/` or `data/marts/` other than
+  the bridge.
+
+- **D-94 — the reference plane supplies LABELS, never FEATURES (owner,
+  2026-08-15).** Two consults independently established the planes are not in
+  the same feature space and **no download makes them one**: ours is librosa at
+  **22,050 Hz, peak-normalised**, from a YouTube lossy transcode; theirs is
+  Essentia at **44,100 Hz, replay-gain-referenced**, from user-submitted
+  FLAC/mp3. Everything above 11.025 kHz is *absent* from ours and present in
+  theirs — a **bias, not variance**, so it does not average out. MFCCs are not
+  comparable across implementations even at equal sample rates (different mel
+  filterbanks, log-vs-dB, DCT normalisation); chroma (12 CQT bins) vs HPCP (36
+  tuning-corrected bins) are different representations. **Only 3 of 77
+  dimensions are honestly comparable** (tempo, key, a dynamics rank) — exactly
+  the D-69 restriction, which must not be widened. Research found **no published
+  Essentia↔librosa calibration** to borrow, and alignment on the overlap is
+  impossible: ~1,170 rows to align a 77-dimensional space is fewer rows than
+  parameters.
+  **The design that makes the mismatch irrelevant:** take AcousticBrainz
+  **high-level** classifier outputs (18 families — voice/instrumental, 4 genre
+  taxonomies, 7 moods, timbre, tonal/atonal, danceability, gender, rhythm) as
+  *targets* on the ~1,170-track overlap, and train our own model on our own
+  77-dim features to predict them. **Train/serve skew disappears by
+  construction**, because serving inputs and training inputs are one pipeline.
+  Cost: **~1,170 API calls, ~15 minutes, no dump download** — a larger label
+  injection than the entire S5 import programme at roughly a tenth of the
+  effort, against a constraint measured as label supply.
+  **Disk reality:** the low-level JSON dump is **~589 GB compressed against
+  768 GB free** — do not attempt. The **~37 GB high-level dump** is the one to
+  download, and it must land the same week as R1: AcousticBrainz has been
+  answering **3.5 years past its own announced shutdown**. The API is a
+  bootstrap; the dump is the asset.
+
+- **D-95 — the reliability bar is GATE-AND-RELABEL, never delete (owner,
+  2026-08-15).** Four clauses, all must hold to show a model output to a user:
+  (1) **beats the dumbest baseline a user could do themselves**, on the stratum
+  the claim is made for, with non-overlapping 95% CIs; (2) **states its
+  population and coverage** next to the number; (3) has a **null or shuffle
+  control** where the baseline is not obvious; (4) is **stable under re-fit** —
+  pre-registered ARI ≥ 0.7 for cluster labels, rank-overlap@10 ≥ 0.5 for
+  similarity.
+  Applied to today's re-measured numbers (n=1,965):
+  **Similarity corpus-wide FAILS clause 1** — recall@10 **0.0557** [0.0494,
+  0.0623] against popularity **0.0821**; the harness says so itself
+  (`beats_popularity: false`). A general-purpose "similar songs" claim is not
+  defensible. **Similarity on the obscure stratum PASSES** — 0.038 vs 0.005,
+  **7×**, non-overlapping CIs — so the surface is **re-labelled to name the
+  stratum**, not removed. **Clustering passes 1–3**: silhouette **0.1765**, 0 of
+  20 column-shuffles reached it. Two corrections to how it is reported:
+  **p = 0.0476 is the FLOOR for 20 shuffles**, not a measurement — say "0 of 20
+  reached it; p ≤ 0.048"; and **drop z = 461.8**, because the null spread is
+  near-degenerate and quoting z invites a reader to hear "462 sigma", which a
+  technical reviewer will punish. Honest claim: *"two broad acoustic
+  tendencies"*, never *"your two archetypes"*. **Clause 4 is unmeasured for both
+  models and is the decisive gap** — if a user's song flips cluster between
+  retrains the feature is indefensible whatever the silhouette says.
+  **Nothing is deleted.** The eval artifacts — including the two reversals — are
+  the strongest portfolio asset in the repo; deleting a model deletes the
+  evidence that it was measured.
+
+- **D-96 — the drift bands are reading SAMPLE SIZE, not taste. Measured
+  2026-08-15.** `drift_over_rows` → `compute_taste_drift` z-scores within the
+  user's own pooled rows and takes the RMS σ-shift between short- and long-term
+  centroids. Tracks were drawn from **one population** and the
+  `short_term`/`long_term` labels assigned **at random**, so true drift is zero
+  by construction; 200 draws per row, real feature data, the shipped function:
+
+  | n_short / n_long | p5 | median | p95 | Band at median (`drift.py:145-149`) |
+  |---|---|---|---|---|
+  | 5 / 15 | 0.271 | **0.461** | 0.755 | **"Significant drift (active taste evolution)"** |
+  | 10 / 30 | 0.169 | **0.348** | 0.567 | "Moderate drift (some exploration)" |
+  | 20 / 50 | 0.139 | **0.246** | 0.378 | "Moderate" |
+  | 50 / 150 | 0.087 | **0.153** | 0.249 | "Moderate" |
+  | 150 / 400 | 0.051 | **0.087** | 0.139 | "Minimal" |
+
+  The null value scales as ≈ `sqrt(1/n_short + 1/n_long)`, so the motion word is
+  substantially a function of **how many of the user's tracks have finished
+  extracting** — it reads "Significant" early in a session and settles toward
+  "Minimal" as the worker drains, with no change in listening. **The score is
+  not the problem; the fixed brackets are.** Replace them with a per-user
+  permutation null: permute that user's own labels, and report where the
+  observed score falls in the null at *their* n. **What falls with the bands:**
+  the archetype's motion axis, the 12-cell taxonomy grid, the `/classify`
+  narrative, and part of the RAG grounding — one test invalidating a chain of
+  four surfaces.
+  **Two adjacent defects found in the same pass.** (1) `analytics.html:27-60`
+  advertises 12 archetypes but the live model is **k=2**, where `Eclectic`
+  requires ≥3 occupied clusters (`archetype.py:58-66`) — **four names no visitor
+  can ever be.** The taxonomy was built not to drift from the *thresholds*; it
+  drifts from the *model*. (2) `drift.py:127` prints an emoji that raises
+  `UnicodeEncodeError` under Windows cp1252, and `drift_over_rows` wraps the
+  call in a bare `except` returning `None` — so on a console-encoded stdout
+  drift **silently disappears rather than erroring**.
+
+- **D-97 — the AB overlap is a HIDDEN ERA FILTER, and it is the likeliest way a
+  label model quietly lies, 2026-08-15.** Measured end-to-end on 300 random
+  corpus ISRCs (seed 20260814): ISRC → MusicBrainz **87.3%**, MBID →
+  AcousticBrainz **68.7%**, **end-to-end 60.0%** — inside the pre-registered
+  50–62% band, which was registered before the join was ever run. But the
+  covered set is **100% pre-2022-06-23**: **0 of 65 post-dump tracks matched**,
+  while **22.7% of the corpus is post-dump**. A model that has never seen a
+  2023–2026 release, scoring a corpus full of them, is train/serve skew by
+  release era. **Tripwire:** R2's metric artifact must contain a pre-dump AND a
+  post-dump number or the test fails — making the omission impossible rather
+  than merely observable.
+  **Spec corrections recorded** (`PHASE5_AB_SPEC.md`): ISRC supply is **99.8%
+  of analysed (1,961/1,965)**, not the 5.6% the spec still states — J0.5 is
+  unblocked today; `MB_MIN_INTERVAL_S=1.1` **503s in practice** (measured at
+  1.15 s with a compliant UA) and needs ≥2.0 s plus exponential backoff;
+  submissions per MBID are **median 40, mean 84.1, max 594** on our repertoire,
+  not the "~3.9, capped ~10" assumed — which makes the cross-submission
+  agreement filter far stronger than planned. Two pre-registered predictions
+  already read backwards at n=77 and are recorded before any re-tuning: octave
+  bias predicted `WE_DOUBLE ≥ 3× WE_HALF`, measured **0 vs 2**; PARALLEL
+  predicted 18–28% as the leading key weakness, measured **5.2%** while FIFTH is
+  **26%**.
+  **D-72 amendment:** the ±3 s duration filter resolves only 9 of 38
+  multi-candidate cases, but **26 of the 38 have all candidates within 3 s of
+  each other** — MusicBrainz duplicate entities for one performance. As written,
+  D-72 discards **~9% of the corpus** for no reason. Add a branch: candidates
+  mutually within tolerance and carrying no reproduction marker ⇒
+  `mb_match_type='duplicate_entity'`, pick deterministically (lowest MBID),
+  record `mb_candidates_n`. Marker-reject still runs first, so precision holds.
+
+- **D-98 — MBID is a FOREIGN ATTRIBUTE on the bridge, never an identity for our
+  tracks; ground rule 1 is intact, 2026-08-15.** The rule bans a second identity
+  *for our tracks* — a second key our own tables join on. MBID is the PK of a
+  foreign table appearing as a foreign-key attribute on exactly one of ours.
+  **Three conditions, enforced not assumed:** (1) exactly one table maps the
+  two — the bridge, PK `spotify_track_id`; (2) no table under `data/warehouse/`
+  or `data/marts/` other than the bridge carries an `mbid` column; (3) `mbid` is
+  **never declared UNIQUE** and never joins two of our tables to each other — it
+  is legitimately many-to-many in both directions (**144 ISRCs map to >1 track**
+  on our side; **14.5% of ISRCs return multiple recordings** on theirs).
+  **The violation to guard against:** someone adds `mbid` to `dim_tracks` "for
+  convenience", a later query joins through it, and 14.5% of rows **fan out,
+  silently inflating every artist-level aggregate.** Condition 2 is a tripwire,
+  not a style rule: `test_mbid_never_leaves_the_bridge` walks every parquet
+  under `data/warehouse/` and `data/marts/` and fails on any `mbid` column
+  outside the bridge. Also required: the bridge holds **one row per ATTEMPTED
+  track, misses included**, with a closed `miss_reason` enum — a dropped miss
+  row corrupts the coverage denominator, and coverage is the gating figure for
+  the entire reference plane.
+
 ## Sequence — Vision D (owner-approved interleave, D-29)
 
 - **Phase 1 — bugs + quick wins** (fast, mostly frontend, high-value):
