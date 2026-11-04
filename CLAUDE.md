@@ -108,6 +108,7 @@ The session loop is **`/resume` → work → `/wrap-session`**.
 | Is the live app up? what state is the system in? | `/app-verify` |
 | Environment broken / imports fail / tests won't run | `/env-verify` |
 | Interview prep · poke holes before committing to a phase | `/grill-me` |
+| Stop mid-task · session retro · a defect loop · prove the checks · a spec · rule open questions · open a reviewed PR | `/harness:handoff` · `/harness:retro` · `harness:diagnose` · `/harness:verify` · `/harness:spec` · `/harness:interview-me` · `/harness:ship` (the shared plugin `harness@vercillokb`, one copy at `C:/Users/jverc/VercilloKB/harness`, loaded in place; it also brings the seats `harness:code-reviewer` · `harness:kb-librarian` and the SessionStart hook). This repo's own `/resume` · `/wrap-session` · `/orchestrator` are adaptations and win by name |
 
 Skills live in `.claude/skills/`; domain-expert agents (advise by default,
 in-lane, never commit) in `.claude/agents/` — `data-platform-expert`,

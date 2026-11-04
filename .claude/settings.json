@@ -1,5 +1,20 @@
 {
   "permissions": {
-    "allow": ["Skill", "Bash(uv run:*)", "Bash(pytest:*)"]
+    "allow": [
+      "Skill",
+      "Bash(uv run:*)",
+      "Bash(pytest:*)"
+    ]
+  },
+  "extraKnownMarketplaces": {
+    "vercillokb": {
+      "source": {
+        "source": "directory",
+        "path": "C:/Users/jverc/VercilloKB/harness"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "harness@vercillokb": true
   }
 }
