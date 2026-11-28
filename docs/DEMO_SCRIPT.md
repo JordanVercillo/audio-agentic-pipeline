@@ -33,7 +33,7 @@ Then, by hand:
 
 | Check | Why |
 |---|---|
-| Open **https://vercilloanalytics.com** on your **phone, on cell data** | Your laptop reaching `localhost` proves nothing about the tunnel. This is the only test of the path your audience will use. |
+| Open **https://audio-features.vercilloanalytics.com** on your **phone, on cell data** | Your laptop reaching `localhost` proves nothing about the tunnel. This is the only test of the path your audience will use. |
 | Click **Chat** once and ask anything | The first LLM call loads the model — that's the fifty seconds. Spend it now, not on stage. |
 | Confirm **`/eras`** draws two charts | It reads a mart. If the marts were never rebuilt it shows an empty state instead. |
 | Disable sleep on the machine | On-demand hosting means the laptop *is* the server. |

@@ -17,7 +17,7 @@
  *
  * Deploy (owner, ~2 min — see docs/SELF_HOSTING.md §"H5 fallback"):
  *   Cloudflare dashboard → Workers & Pages → Create worker → paste this file →
- *   Deploy → Settings → Domains & Routes → add route `vercilloanalytics.com/*`
+ *   Deploy → Settings → Domains & Routes → add route `audio-features.vercilloanalytics.com/*`
  *   (zone: vercilloanalytics.com). $0: free plan allows 100k requests/day.
  */
 
@@ -30,7 +30,7 @@ const FALLBACK_HTML = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vercillo Analytics — waking up</title>
+  <title>Audio Features (offline, version 2 in progress)</title>
   <link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">🎧</text></svg>'>
   <style>
     :root { --bg:#0f1115; --panel:#171a21; --ink:#e8eaed; --muted:#9aa0ac;
@@ -54,15 +54,16 @@ const FALLBACK_HTML = `<!doctype html>
 <body>
   <main>
     <div class="card">
-      <span class="badge">Demo offline — by design</span>
-      <h1>Vercillo Analytics runs on-demand</h1>
-      <p>This is a personal data-engineering pilot: a Spotify taste-analytics
-        app whose acoustic features are extracted locally (the audio analysis
-        Spotify's API retired), served from the developer's own machine at $0.
-        It isn't running right now — that's the on-demand design, not an outage.</p>
-      <p>Want a live tour or a pilot seat? Email
-        <a href="mailto:jordan@vercilloanalytics.com">jordan@vercilloanalytics.com</a>
-        — or just try again later.</p>
+      <span class="badge">Offline · Version 2 in progress</span>
+      <h1>Audio Features</h1>
+      <p>Audio Features works out what your favourite songs actually sound like
+        and turns that into a picture of your music taste. It runs on its
+        developer's own computer, so it is only switched on for demos, and
+        version 2 is on the way.</p>
+      <p>Read about the project at
+        <a href="https://vercilloanalytics.com/projects/audio-features/">vercilloanalytics.com</a>,
+        or email <a href="mailto:jordan@vercilloanalytics.com">jordan@vercilloanalytics.com</a>
+        for a live tour.</p>
     </div>
   </main>
 </body>

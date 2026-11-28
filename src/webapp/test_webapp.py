@@ -903,7 +903,8 @@ def test_classify_unauthenticated_redirects(client):
 
 
 # ── polish pass ─────────────────────────────────────────────────────────────
-def test_www_redirects_to_apex(client):
+def test_www_redirects_to_apex(client, monkeypatch):
+    monkeypatch.setattr(config, "CANONICAL_HOST", "vercilloanalytics.com")  # not the dev .env
     r = client.get("/", headers={"host": "www.vercilloanalytics.com"},
                    follow_redirects=False)
     assert r.status_code == 301
@@ -911,14 +912,16 @@ def test_www_redirects_to_apex(client):
     assert "vercilloanalytics.com" in loc and "www." not in loc
 
 
-def test_www_redirect_preserves_path_and_query(client):
+def test_www_redirect_preserves_path_and_query(client, monkeypatch):
+    monkeypatch.setattr(config, "CANONICAL_HOST", "vercilloanalytics.com")  # not the dev .env
     r = client.get("/explore?f=tempo", headers={"host": "www.vercilloanalytics.com"},
                    follow_redirects=False)
     assert r.status_code == 301
     assert r.headers["location"].endswith("/explore?f=tempo")
 
 
-def test_www_redirect_ignores_foreign_hosts(client):
+def test_www_redirect_ignores_foreign_hosts(client, monkeypatch):
+    monkeypatch.setattr(config, "CANONICAL_HOST", "vercilloanalytics.com")  # not the dev .env
     # An allowlist, not a prefix-strip: a spoofed Host must NOT mint a 301 to
     # an attacker's domain (open redirect via Host header).
     r = client.get("/", headers={"host": "www.evil.com"}, follow_redirects=False)
