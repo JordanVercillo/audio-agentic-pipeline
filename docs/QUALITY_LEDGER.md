@@ -115,3 +115,47 @@ down every mart at once rather than degrading (journal #74).
 
 Test-to-code ratio 1.08 - the highest of any build session, because most of
 the work was guards on a new grain rather than new surface.
+
+### Session 78 - the session that found a live defect and shipped no code
+
+| 78 | docs-only (Phase 2 ratified + re-scoped) | 6 | 996 | clean | 26/26 false | +4/+6 | D-red 8 | D-matrix 2 | D-post 0 |
+
+D-red 8, D-matrix 2, D-self 0, D-build 0, D-use 0, D-post 0.
+
+The D-red 8, each verified before it was recorded: `privacy.html` promising
+listening data is "never written to a database" while `app.py:359-360`
+persists 150 track + artist names per authed load, with `/library` and
+`/queue` both public and `/queue` auto-refreshing every 30 s; `corpus_source`
+being a first-writer stamp that cannot express (user x track) ownership; the
+drift bands reading sample size rather than taste; four archetypes advertised
+but unreachable at k=2; `rms_mean` rendered as "energy" and hyperlinked to a
+page where "energy" is a different number; `fetch_user_playlists` not paging,
+so 40 importable playlists are invisible and a direct POST falsely says "that
+isn't your playlist"; an emoji print that raises `UnicodeEncodeError` under
+cp1252 inside a bare `except`, so drift silently returns None; and a stale
+`SPOTIFY_API_RESEARCH.md` claim that shaped a whole roadmap slice.
+
+**The first one was live in production and had been for months.** 996 tests,
+26 audit flags, a route x persona matrix and a docs-freshness gate all passed
+over it, because every one of those gates checks whether the code does what
+the code says - and this defect was the code disagreeing with a *sentence on a
+page*. The repo had already solved this once: `scopes` on that same page is
+derived from `config.SCOPES` precisely so the copy cannot drift from the gate.
+One line was derived; it is the only line that did not drift.
+
+D-matrix 2: the docs-freshness gate fired twice in one session on the
+decision-log high-water mark (75 -> 85, then 90 -> 98) and was regenerated
+rather than retyped both times, which is the whole point of it existing.
+
+The entry worth keeping, though, is **D-self 0 against two of my own findings
+that reversed** (journal #77). I reported "the API path to other people's
+playlists is closed" from Spotify's own endpoint reference - a live probe with
+the owner's token returned a stranger's public playlist and paged to offset
+400. And I reported "309 unanalysed playlist tracks, 76 minutes, the
+highest-yield thing available" from a single COUNT - decomposed, it is 176
+dead-lettered + 133 twins and **zero are queueable**. Neither was caught by a
+gate. Both were caught by someone opening the number.
+
+Test-to-code ratio 1.50 on 10 changed lines - noise, not a signal. This was a
+decision session: 23 decisions (D-76...D-98), 9 expert consults, no product
+code.

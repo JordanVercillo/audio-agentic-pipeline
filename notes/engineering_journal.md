@@ -2060,3 +2060,82 @@ serves a goal that changed three sessions ago.
 > are a liability, and the moment the list empties is the moment you can choose
 > the next thing on evidence instead of inertia.
 
+
+## 76 — The band was measuring the sample, not the taste (2026-08-15)
+
+`/dashboard` tells a visitor their taste is "Drifting", "Roaming" or
+"Anchored". The number behind the word is an RMS σ-shift between the
+short-term and long-term centroids of their own tracks, and `drift.py:145-149`
+sorts it into bands at 0.15 / 0.35 / 0.60. A consult flagged the bands as
+suspect by arithmetic and marked the claim UNVERIFIED-inference. It was right
+to, and the measurement was cheap: draw tracks from ONE population, assign the
+`short_term`/`long_term` labels at random so true drift is zero by
+construction, and run the shipped function 200 times per sample size.
+
+| n_short / n_long | median score | band it lands in |
+|---|---|---|
+| 5 / 15 | **0.461** | "Significant drift (active taste evolution)" |
+| 20 / 50 | 0.246 | "Moderate drift (some exploration)" |
+| 150 / 400 | 0.087 | "Minimal" |
+
+Zero drift, every time. The null value scales as about
+`sqrt(1/n_short + 1/n_long)`, so the word on screen is substantially a function
+of **how many of the visitor's tracks have finished extracting** — it reads
+"Significant" early in a session and settles toward "Minimal" as the worker
+drains, with nothing about their listening having changed. In front of a live
+audience that is the demo telling a stranger a confident falsehood about them.
+
+The score itself is fine. A multivariate effect size is a reasonable thing to
+compute. What was wrong was comparing it to **fixed brackets**, because the
+brackets were chosen as if the statistic had a stable zero — and it does not.
+Four surfaces rest on that word: the archetype's motion axis, the 12-cell
+taxonomy, the `/classify` narrative, and part of the RAG grounding.
+
+**The realization:** an effect size with no null model is a number with no
+zero, and thresholds on it are decoration. The tell is that nobody could say
+what the statistic reads when nothing is happening — and that question is
+usually one permutation loop away from an answer, which makes not asking it a
+choice rather than an oversight.
+
+> Before you band a statistic, measure what it reads when the effect is
+> absent. If that value moves with n, your thresholds are measuring your
+> sample size and telling the user it is about them.
+
+## 77 — Two numbers I reported, neither of which I had opened (2026-08-14)
+
+Inside one session I told the owner two things with confidence and both were
+wrong, in the same shape.
+
+First: *"the API path to other people's playlists is closed."* I had the
+February-2026 migration guide and the endpoint reference, and the reference
+says it verbatim — "only accessible for playlists owned by the current user or
+playlists the user is a collaborator of." I quoted it and declared a roadmap
+slice dead. A consult then called the endpoint with the owner's own token: a
+stranger's public playlist returned metadata, returned items at offset 400,
+and paged on. Only editorial `37i9…` playlists 404. The documentation
+describes a restriction the service does not enforce.
+
+Second: *"309 unanalysed tracks already sit in your playlists — 76 minutes of
+extraction, the highest-yield thing available."* That came from one `COUNT`
+with a `LEFT JOIN ... IS NULL`. Decomposed, the 309 are **176 dead-lettered +
+133 dedup twins, and exactly zero are queueable**. The dead ones are a human
+repair queue; the twins already carry features under their canonical. There
+was no free win; there was a number I had not broken down.
+
+Different sources — one an external document, one our own database — but the
+same failure: I treated a *summary* as a *finding*. The migration guide is an
+aggregate over a policy; the `COUNT` is an aggregate over rows. In both cases
+the next query was cheap and I skipped it because the first answer was already
+shaped like the answer I was going to give.
+
+Journal #61 recorded a consult falsifying premises I had briefed it with. This
+is the mirror image: the premises were mine, freshly gathered, and still
+wrong — recency is not verification.
+
+**The realization:** a document and a `COUNT(*)` are both compressions, and a
+compression is a hypothesis about what the detail contains. Vendor docs lag the
+service in both directions, and an aggregate hides exactly the composition
+that decides whether a number means anything.
+
+> Do not let a number into a recommendation until you have opened it — call the
+> endpoint the doc describes, and `GROUP BY` the count before you spend it.
