@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parents[3]
 DB = REPO / "data" / "feature_cache.db"
 MARTS = REPO / "data" / "marts"
 SPECTROGRAMS = REPO / "data" / "spectrograms"
-PUBLIC = "https://vercilloanalytics.com/healthz"
+PUBLIC = "https://audio-features.vercilloanalytics.com/healthz"
 LOCAL = "http://127.0.0.1:8000/healthz"
 
 

@@ -17,7 +17,7 @@
  *
  * Deploy (owner, ~2 min — see docs/SELF_HOSTING.md §"H5 fallback"):
  *   Cloudflare dashboard → Workers & Pages → Create worker → paste this file →
- *   Deploy → Settings → Domains & Routes → add route `vercilloanalytics.com/*`
+ *   Deploy → Settings → Domains & Routes → add route `audio-features.vercilloanalytics.com/*`
  *   (zone: vercilloanalytics.com). $0: free plan allows 100k requests/day.
  */
 

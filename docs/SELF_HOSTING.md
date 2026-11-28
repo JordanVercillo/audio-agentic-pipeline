@@ -1,5 +1,10 @@
 # Self-Hosting Runbook — vercilloanalytics.com from the owner's PC (Epic E, D-16)
 
+> **2026-11-27: the app moved to `audio-features.vercilloanalytics.com`.** The apex and `www` now serve the
+> resume site (a separate Cloudflare Worker). The tunnel ingress, the DNS route, the
+> fallback Worker route, `WEBAPP_CANONICAL_HOST`, `WEBAPP_REDIRECT_URI` and the Spotify
+> redirect URI all name the subdomain now; the examples below are updated to match.
+
 **The template.** This documents hosting a web app from a home PC at **$0/month**
 with a real domain and real HTTPS — written for this project, structured to be
 reused for every future one (§9 is the generic checklist).
@@ -126,16 +131,13 @@ tunnel: <TUNNEL-UUID from create>
 credentials-file: C:\Users\jverc\.cloudflared\<TUNNEL-UUID>.json
 
 ingress:
-  - hostname: vercilloanalytics.com
-    service: http://localhost:8000
-  - hostname: www.vercilloanalytics.com
+  - hostname: audio-features.vercilloanalytics.com
     service: http://localhost:8000
   - service: http_status:404
 ```
 
 ```powershell
-cloudflared tunnel route dns vercillo vercilloanalytics.com
-cloudflared tunnel route dns vercillo www.vercilloanalytics.com
+cloudflared tunnel route dns vercillo audio-features.vercilloanalytics.com
 cloudflared tunnel run vercillo            # foreground test first
 cloudflared service install                # then install as a Windows service (elevated)
 ```
@@ -156,7 +158,7 @@ cloudflared service install                # then install as a Windows service (
 ## 3. One-time: app configuration
 
 1. **Spotify dashboard** → the app → Settings → Redirect URIs → **add**
-   `https://vercilloanalytics.com/callback` (keep the existing 127.0.0.1 ones
+   `https://audio-features.vercilloanalytics.com/callback` (keep the existing 127.0.0.1 ones
    for local dev) → Save. Allowlist testers under User Management (Dev Mode
    caps **5 users** since the Feb-2026 policy — adds are manual-only in the
    dashboard's User Management tab, there is no API for it, and extended
@@ -164,7 +166,8 @@ cloudflared service install                # then install as a Windows service (
    page tells visitors to email for a seat).
 2. `.env` (gitignored) — production values:
    ```
-   WEBAPP_REDIRECT_URI=https://vercilloanalytics.com/callback
+   WEBAPP_REDIRECT_URI=https://audio-features.vercilloanalytics.com/callback
+   WEBAPP_CANONICAL_HOST=audio-features.vercilloanalytics.com
    SESSION_SECRET_KEY=<fresh 48-byte urlsafe secret — do NOT reuse the dev one>
    # optional: ANTHROPIC_API_KEY=…  (LLM answers; deterministic fallback without)
    ```
@@ -268,7 +271,8 @@ raw error for machine callers; a healthy origin passes through untouched).
 
 **✅ DEPLOYED 2026-07-16** (wrangler CLI, owner OAuth: `npx wrangler login` →
 `npx wrangler deploy` with a config naming both routes; worker `origin-fallback`,
-routes `vercilloanalytics.com/*` + `www.vercilloanalytics.com/*`). Dashboard
+routes `vercilloanalytics.com/*` + `www.vercilloanalytics.com/*`; since 2026-11-27 one route,
+`audio-features.vercilloanalytics.com/*`). Dashboard
 alternative: **Workers & Pages → Create → Worker** → paste the file → Deploy →
 Settings → Domains & Routes → add both routes.
 

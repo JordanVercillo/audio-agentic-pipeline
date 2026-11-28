@@ -43,7 +43,7 @@ $repo = Split-Path -Parent $PSScriptRoot          # scripts\ -> repo root
 $py = Join-Path $repo '.venv\Scripts\python.exe'
 $logs = Join-Path $repo 'logs'
 $healthUrl = 'http://127.0.0.1:8000/healthz'
-$publicUrl = 'https://vercilloanalytics.com'
+$publicUrl = 'https://audio-features.vercilloanalytics.com'
 
 $services = @(
     [pscustomobject]@{ Name = 'Webapp'; Match = 'run_webapp.py';

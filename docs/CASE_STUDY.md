@@ -3,7 +3,7 @@
 *A personal music-analytics platform built after Spotify deleted the API it would
 have depended on — and the AI-assisted engineering methodology that built it.*
 
-**Live:** [vercilloanalytics.com](https://vercilloanalytics.com) ·
+**Live:** [audio-features.vercilloanalytics.com](https://audio-features.vercilloanalytics.com) ·
 **Author:** Jordan Vercillo · **Cost:** $0/month · **Tests:** 996 synthetic-only
 
 ---

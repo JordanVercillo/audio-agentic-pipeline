@@ -33,7 +33,7 @@ import time
 import urllib.error
 import urllib.request
 
-BASE = "https://vercilloanalytics.com"
+BASE = "https://audio-features.vercilloanalytics.com"
 TIMEOUT = 15
 
 # The H5 Worker's signature (infra/cloudflare/origin-fallback-worker.js). It
@@ -108,12 +108,9 @@ def check_healthz(_):
 
 
 def check_www_to_apex(_):
-    r = get("/", base="https://www.vercilloanalytics.com")
-    if r.status != 301:
-        return False, f"expected 301, got {r.status}"
-    if "www." in r.location:
-        return False, f"redirect keeps www: {r.location}"
-    return True, f"301 -> {r.location}"
+    # Since 2026-11-27 the app lives on its own subdomain (no www twin); the apex
+    # and www serve the resume site, so there is no www redirect of ours to check.
+    return None, "n/a: the app moved to its subdomain (2026-11-27)"
 
 
 def check_landing(_):
