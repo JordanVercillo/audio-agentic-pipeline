@@ -5,8 +5,9 @@
 - **Project:** Spotify top tracks → YouTube audio → local DSP (83 features) →
   medallion warehouse (Parquet, star schema) → taste analytics + LLM/agent
   surfaces. Exists because Feb-2026 Spotify removed `/audio-features`.
-- **Verified 2026-12-03:** 995 tests · ruff clean · 26/26 warehouse flags FALSE ·
-  0 stale doc claims · golden 8/15 · injection gate 5/5 PASS · chat verified live.
+- **Verified 2026-12-03 (post-review):** 999 tests · ruff clean · 26/26 warehouse
+  flags FALSE · 0 stale doc claims · golden **8–9/15 (±1 case of run-to-run
+  variance — see the eval artifact)** · injection gate 5/5 PASS · chat live.
 - **V1 is declared and labelled** — V1 pill in the site header, V1/V2 note on the
   landing page, `HOW_IT_WORKS.md §0`. New reference: `docs/DATA_MODEL.md`
   (DFD + every table's grain, key, row count).

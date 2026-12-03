@@ -93,3 +93,27 @@ gemma4:e4b scored, one case behind the think=ON option, at under half its
 wall-clock. Verified live afterwards: the story renders from the model (not the
 fallback) and is free of column names, and "what is my loudest song?" answered
 through the tool loop in under 8 s with a real track and a real number.
+
+─────────────────────────────────────────────────────────────────────────────
+Third run, after the review-fix round (same config: qwen3:8b, think=OFF,
+rtcros-v2, same corpus):
+
+  golden    9/15   (ask 5/10 · classify 4/5 · must_cite 8/14 · no_invention 15/15)
+  cluster   10/10
+  injection 5/5 PASS
+
+9/15, not the 8/15 recorded above. Nothing about the prompt, the model or the
+corpus changed between the two runs — the per-check table is identical
+(must_cite 8/14, no_invention 15/15) and the DIFFERENT cases failed: run 2 lost
+A01 and C11, run 3 lost A09. So the score has roughly +/-1 case of run-to-run
+variance even at temperature 0, because `format: json` sampling and the tool
+loop's retry path are not bit-deterministic.
+
+Recorded rather than overwritten, for two reasons:
+  1. The honest headline is "8-9/15 with +/-1 variance", not the better of two
+     draws. A single number quoted from the luckier run is how a benchmark
+     starts drifting away from the thing it measures.
+  2. It sets the bar for reading a future change: anything inside +/-1 case is
+     noise, and claiming a 1-case improvement as a win would be unfounded.
+     must_cite is still the weak check, and it is weak in the same way every
+     run — that is the signal worth acting on.

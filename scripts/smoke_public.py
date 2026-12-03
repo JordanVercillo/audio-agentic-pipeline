@@ -231,8 +231,11 @@ def check_guest_path(_):
         return False, why
     if 'class="demo-banner"' not in d.body:
         return False, "guest dashboard rendered without the demo banner"
-    if 'action="/ask"' in d.body:
-        return False, "a guest was shown the authed ask box — live gate failure"
+    # /ask was deleted (D-100), so asserting its absence proved nothing. The
+    # live owner-only affordance on this page is the ingestion poller (D-99): a
+    # guest queues nothing, so a progress line for them is a gate failure.
+    if "Analyzing your library" in d.body:
+        return False, "a guest was shown the owner's ingestion poller — live gate failure"
     return True, "guest dashboard rendered read-only"
 
 

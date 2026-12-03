@@ -81,7 +81,7 @@ from .explore import (
 from .features_view import build_feature_detail
 from .featurestore import FeatureStore
 from .prompt_contract import PROMPT_VERSION
-from .rag import TasteRAG
+from .rag import TasteRAG, redact_personal_grounding
 from .recommend import (
     apply_seed_targets,
     parse_constraints,
@@ -317,7 +317,7 @@ def _collapse_twin_rows(ranges: list[dict], dupes: dict[str, str]) -> list[dict]
 
 
 def build_dashboard_context(client: Any, cache: FeatureCache,
-                            persist: bool = True) -> dict[str, Any]:
+                            persist: bool = False) -> dict[str, Any]:
     """
     Fetch the visitor's top tracks (3 ranges) and describe their OWN analyzed
     songs from the shared cache: hits render real acoustic features now, misses
@@ -341,6 +341,13 @@ def build_dashboard_context(client: Any, cache: FeatureCache,
 
     Per-viewer scoping with a real membership fact at (user × track) is V2
     (D-92); this is the V1 answer that makes the privacy page true today.
+
+    **The default is `False` on purpose.** The one production caller — the
+    `/dashboard` route — always passes `persist=` explicitly, so the default
+    governs nothing today and exists only for whoever adds the SECOND caller.
+    A default of `True` would hand that person a silent write into a
+    publicly-served corpus; this way the unsafe behaviour has to be asked for
+    by name.
     """
     ranges: list[dict[str, Any]] = []
     all_ids: list[str] = []
@@ -639,18 +646,31 @@ def create_app() -> FastAPI:
                   error: Optional[str] = None) -> None:
         """Record one LLM-surface turn (D-47 — log every prompt + response).
         `chat_session_id` is a per-browser-session uuid, NEVER the auth sid.
-        Best-effort: the cache method never raises."""
+        Best-effort: the cache method never raises.
+
+        D-99: for a NON-OWNER the stored grounding is redacted first. /chat is
+        viewer-gated, and the grounding it sends the model carries the visitor's
+        own "Top artists:" / "Top tracks (…)" lines — correct for answering the
+        question, wrong to keep for 90 days. Without this, logging in and
+        opening the chat wrote a visitor's listening history into `chat_log`
+        while /privacy said their names never enter the database: the same class
+        of false claim this release set out to fix, one table over. Everything
+        the review flywheel grades (counts, drift, clusters, the reply itself)
+        survives redaction."""
         sid = session.get("chat_sid")
         if not sid:
             sid = session["chat_sid"] = uuid.uuid4().hex
         n = session.get("chat_turn", 0)
+        grounding = result.get("grounding")
+        if not _is_owner(session):
+            grounding = redact_personal_grounding(grounding)
         _feature_cache().log_chat_turn(
             chat_session_id=sid, turn_index=n, mode=mode,
             # K2c: tool-loop turns stamp their own contract version and carry
             # depth + a degrade reason; single-shot modes keep the module's.
             prompt_version=result.get("prompt_version") or PROMPT_VERSION,
             user_question=question,
-            rendered_context=result.get("grounding"),
+            rendered_context=grounding,            # D-99: redacted for non-owners
             raw_model_output=result.get("raw"),
             parsed_answer=result.get("answer") or result.get("narrative"),
             cited_entities=result.get("cited"), source=result.get("source"),
@@ -800,7 +820,8 @@ def create_app() -> FastAPI:
                     return RedirectResponse("/", status_code=303)
                 ctx = guest_dashboard_context(prof, _feature_cache())
                 return templates.TemplateResponse(
-                    request, "dashboard.html", {**ctx, **_viewer_flags(session)})
+                    request, "dashboard.html",
+                    {**ctx, **_viewer_flags(session), "is_owner": False})
             return RedirectResponse("/", status_code=303)
         try:
             client = auth_web.client_from_session(session)
@@ -843,7 +864,11 @@ def create_app() -> FastAPI:
                 {"detail": detail, "authed": True, "retry": "/dashboard"},
                 status_code=503, headers={"Retry-After": "60"})
         session["taste"] = _slim_taste(ctx)  # compact grounding for /ask
-        return templates.TemplateResponse(request, "dashboard.html", {**ctx, "authed": True})
+        # D-99: the template owes a non-owner a TRUE empty state — no
+        # "your songs are being analyzed" when nothing of theirs was queued.
+        return templates.TemplateResponse(
+            request, "dashboard.html",
+            {**ctx, "authed": True, "is_owner": _is_owner(session)})
 
     @app.get("/status")
     def status(request: Request):

@@ -125,7 +125,7 @@ def rag_model() -> str:
 #
 # K2d SPLIT THIS IN TWO because gemma4:e4b was fast but OBEYS token-injections,
 # while qwen3:8b defends them every run. **V1 (D-101) collapses the split back
-# to one model.** With thinking off (see rag._OLLAMA_THINK) qwen3:8b answers the
+# to one model.** With thinking off (see rag._think_enabled) qwen3:8b answers the
 # story turn in 3.1 s against gemma4:e4b's 4.5 s warm — so the injection-safe
 # model is now also the fast one, and running ONE model means one cold load
 # instead of two on an app that runs on demand.

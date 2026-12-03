@@ -179,9 +179,12 @@ The most common question. Short version:
 2. **Instantly** — any of your songs that are *already* in the analysed corpus
    are shown with their full analysis. That is the overlap: your taste measured
    against a library that was built before you arrived.
-3. **Nothing else happens.** Your songs are not queued, and your track and
-   artist names are not written down. The page is built in memory and goes away
-   with your session.
+3. **Nothing else happens.** Your songs are not queued, and nothing of yours
+   is added to the corpus. The page is built in memory and goes away with your
+   session. (The one exception is the chat: if you use it, the conversation is
+   kept for 90 days for quality review, with the lines naming your own tracks
+   and artists stripped from the stored copy — see
+   [Privacy](https://audio-features.vercilloanalytics.com/privacy).)
 
 That last step is the V1 design, and it is worth being plain about why. There is
 **one** shared corpus here and it has no per-user column, so anything written

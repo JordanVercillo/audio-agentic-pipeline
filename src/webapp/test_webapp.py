@@ -812,6 +812,50 @@ def _no_marts():
     raise FileNotFoundError("no marts on this box")
 
 
+def test_the_ollama_payload_turns_thinking_off_by_default(monkeypatch):
+    """D-101: `think` is the knob the whole model decision turned on.
+
+    The chat was slow because qwen3 emits reasoning tokens nobody reads — 1024
+    output tokens for 0 delivered characters in the worst sweep case (journal
+    #78). Turning it off made the 8B model faster than the 4B one and collapsed
+    the two-model split. That is a measured claim about a SINGLE request field,
+    so assert the field: a dependency bump that renamed it, or a merge that
+    dropped the line, would silently restore the slow default and nothing else
+    in the suite would notice.
+    """
+    import requests
+
+    from . import rag as rag_mod
+
+    sent: dict = {}
+
+    class _Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": "{}"}}
+
+    def _fake_post(url, json=None, timeout=None):
+        sent.clear()
+        sent.update(json or {})
+        return _Resp()
+
+    monkeypatch.setattr(requests, "post", _fake_post)
+    monkeypatch.delenv("WEBAPP_LLM_THINK", raising=False)
+
+    rag_mod._ollama_chat_messages("qwen3:8b", [{"role": "user", "content": "hi"}])
+    assert sent["think"] is False, "thinking must be OFF unless asked for"
+    # the other two knobs the sweep measured, pinned alongside it
+    assert sent["format"] == "json" and sent["options"]["temperature"] == 0
+
+    # ...and the escape hatch still works, because the 9/15 golden score at
+    # 2.3x wall-clock is a trade somebody may want to make again.
+    monkeypatch.setenv("WEBAPP_LLM_THINK", "1")
+    rag_mod._ollama_chat_messages("qwen3:8b", [{"role": "user", "content": "hi"}])
+    assert sent["think"] is True
+
+
 def test_answer_empty_context_skips_llm(monkeypatch):
     # K0.5: an empty taste must go straight to the deterministic fallback — no
     # LLM call (A04 routing fix). Rig the LLM to explode to prove it isn't hit
@@ -1156,7 +1200,7 @@ def test_guest_dashboard_replica_renders_from_cache(client, monkeypatch, tmp_pat
     assert r.status_code == 200
     assert "Guest Song 0" in r.text and "Guest Song 2" in r.text  # per-range tracks
     assert "Demo view" in r.text                                  # guest banner
-    assert 'action="/ask"' not in r.text                          # authed-only box hidden
+    assert "Analyzing your library" not in r.text                 # owner-only poller
     assert "dream pop" in r.text                                  # artist_meta genres joined
     assert "3 / 3 songs analyzed" in r.text                       # coverage honest
 
@@ -1228,7 +1272,7 @@ def test_build_dashboard_context(monkeypatch, tmp_path):
 
     monkeypatch.setattr("src.webapp.app.fetch_top_tracks", fake_tracks)
     monkeypatch.setattr("src.webapp.app.fetch_top_artists", fake_artists)
-    ctx = build_dashboard_context(client=object(), cache=cache)
+    ctx = build_dashboard_context(client=object(), cache=cache, persist=True)
 
     assert ctx["ranges"][0]["tracks"][0]["art"] == "http://img/trk0.jpg"  # album art
     flags = {t["id"]: t["analyzed"] for t in ctx["ranges"][0]["tracks"]}
@@ -1280,7 +1324,7 @@ def test_dashboard_single_counts_twins(monkeypatch, tmp_path):
     monkeypatch.setattr("src.webapp.app.fetch_top_tracks", fake_tracks)
     monkeypatch.setattr("src.webapp.app.fetch_top_artists",
                         lambda **kw: pd.DataFrame())
-    ctx = build_dashboard_context(client=object(), cache=cache)
+    ctx = build_dashboard_context(client=object(), cache=cache, persist=True)
 
     for w in ("short_term", "medium_term", "long_term"):
         assert ctx["range_ids"][w] == ["canon1", "other"]      # twin collapsed
@@ -1805,13 +1849,24 @@ def test_status_unauthenticated(client):
 def test_dashboard_progress_region_toggles_on_analyzing():
     from .app import templates
     env = templates.env
-    analyzing = env.get_template("dashboard.html").render(
-        authed=True, coverage={"analyzed": 5, "total": 20, "analyzing": 15}, ranges=[])
+    tpl = env.get_template("dashboard.html")
+    analyzing = tpl.render(
+        authed=True, is_owner=True,
+        coverage={"analyzed": 5, "total": 20, "analyzing": 15}, ranges=[])
     assert "va-prog-fill" in analyzing and "/status" in analyzing  # live poller present
     assert 'style="width: 25%"' in analyzing                       # 5/20 = 25%
-    done = env.get_template("dashboard.html").render(
-        authed=True, coverage={"analyzed": 20, "total": 20, "analyzing": 0}, ranges=[])
+    done = tpl.render(
+        authed=True, is_owner=True,
+        coverage={"analyzed": 20, "total": 20, "analyzing": 0}, ranges=[])
     assert "va-prog-fill" not in done and "/status" not in done    # no poller when complete
+
+    # D-99: the poller is an OWNER affordance. A non-owner enqueues nothing, so
+    # a progress bar over "their" analysis is a bar that will never move — even
+    # when the owner's queue happens to hold a song they also listen to.
+    visitor = tpl.render(
+        authed=True, is_owner=False,
+        coverage={"analyzed": 5, "total": 20, "analyzing": 15}, ranges=[])
+    assert "va-prog-fill" not in visitor and "/status" not in visitor
 
 
 def test_dashboard_top_artists_link_to_their_profile():

@@ -242,6 +242,44 @@ def _grounding_text(taste: dict[str, Any], glossary: dict[str, str]) -> str:
     return "\n".join(lines) if lines else _EMPTY_GROUNDING
 
 
+# ---- D-99: redacting a NON-OWNER's names out of what we RETAIN -------------
+# The grounding above is correct to contain the visitor's own track and artist
+# names -- it is how the model answers a question about THEIR taste, and it
+# lives only in the request. What was wrong is that `_log_turn` persisted it
+# verbatim into `chat_log` for 90 days, which put a non-owner's listening
+# history in the database on the same day we published a page saying it never
+# goes there.
+#
+# These two prefixes are the ONLY lines in `_grounding_text` that carry a name.
+# Everything else is derived -- counts, z-scores, drift, cluster labels, the
+# glossary -- and identifies nobody, which is also what the D-47 review
+# flywheel actually grades. So a visitor's turn stays reviewable without
+# retaining who they listen to.
+_PERSONAL_GROUNDING_PREFIXES = ("Top artists:", "Top tracks (")
+
+
+def redact_personal_grounding(grounding: Optional[str]) -> Optional[str]:
+    """Drop the name-bearing lines from a grounding block before we STORE it.
+
+    Called on the RETENTION path only (`_log_turn`), never on the path to the
+    model -- redacting what the model sees would break the answer we just
+    gave. Leaves a marker so a reviewer reading the log knows a line was
+    removed by policy rather than never existing.
+    """
+    if not grounding:
+        return grounding
+    kept, dropped = [], 0
+    for line in grounding.splitlines():
+        if line.startswith(_PERSONAL_GROUNDING_PREFIXES):
+            dropped += 1
+            continue
+        kept.append(line)
+    if dropped:
+        kept.append(f"[{dropped} line(s) naming this visitor's own tracks/"
+                    "artists withheld from the log -- D-99, non-owner session]")
+    return "\n".join(kept)
+
+
 # ── K3: cluster-description grounding (internally derived ONLY) ──────────────
 # Deliberate v1 boundary: NO member track/artist names in this grounding — every
 # field is a number or a canonical dim word, so there is no attacker-reachable

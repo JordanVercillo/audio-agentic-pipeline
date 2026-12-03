@@ -550,3 +550,12 @@ a.prov-glyph:hover { text-decoration: underline; }
   border-left: 3px solid currentColor; border-radius: 3px;
   opacity: .82; max-width: 62ch;
 }
+
+/* ── /dashboard: the jump row that replaced the inline ask box (D-100) ──────
+   Three destinations, one of them primary. `.btn` carries its own 1.25rem
+   vertical margin, so zero it here and let the row own the spacing. */
+.dash-jump { display: flex; flex-wrap: wrap; align-items: center;
+             gap: .55rem 1.1rem; margin: .9rem 0 1.4rem; }
+.dash-jump .btn { margin: 0; }
+.dash-jump a:not(.btn) { font-size: .92rem; opacity: .85; }
+.dash-jump a:not(.btn):hover { opacity: 1; }

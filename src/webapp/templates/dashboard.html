@@ -21,7 +21,7 @@
         {{ coverage.analyzed }} / {{ coverage.total }} songs analyzed{% if coverage.analyzing %}
         · {{ coverage.analyzing }} analyzing…{% endif %}
       </div>
-      {% if coverage.analyzing %}
+      {% if coverage.analyzing and is_owner %}
       {# Live ingestion progress — polls the cache-only /status endpoint (no
          Spotify call) and auto-refreshes when done. Progressive enhancement:
          without JS the static badge above is the fallback. #}
@@ -66,9 +66,20 @@
       <ul class="highlights">
         {% for h in profile.highlights %}<li>{{ h }}</li>{% endfor %}
       </ul>
-      {% elif not coverage.analyzing %}
+      {% elif is_owner %}
+        {% if not coverage.analyzing %}
       <p class="muted">Your songs are being analyzed — their acoustic features
         (tempo, energy, brightness) will appear here as each one finishes.</p>
+        {% endif %}
+      {% elif not guest %}
+      {# D-99: a non-owner queues nothing, so "being analyzed" was a false
+         promise. Say what is actually true: we can only score songs the shared
+         corpus already holds, and in V1 that corpus is the owner's. #}
+      <p class="muted">We can only score songs the shared corpus already holds,
+        and in V1 that corpus is the owner's listening history —
+        {{ coverage.analyzed }} of your {{ coverage.total }} top songs are in it.
+        Nothing of yours is queued for analysis
+        (<a href="/privacy">why</a>).</p>
       {% endif %}
     </div>
     {% endif %}

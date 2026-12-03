@@ -15,12 +15,19 @@
     <strong>no app secret exists anywhere in this system</strong>.</p>
 
   <h2 class="section">What happens to your listening data</h2>
-  <p><strong>If you are not the owner, nothing you listen to is written down.</strong>
-    Your top tracks and artists are fetched, compared against the corpus in
-    memory to build your dashboard, and held only in a server-side session that
-    expires after {{ ttl_minutes }} minutes of inactivity or when you log out.
-    Nothing is queued for analysis on your behalf, and your track and artist
-    names never enter the database.</p>
+  <p><strong>If you are not the owner, nothing you listen to is added to the
+    corpus.</strong> Your top tracks and artists are fetched, compared against
+    the corpus in memory to build your dashboard, and held only in a server-side
+    session that expires after {{ ttl_minutes }} minutes of inactivity or when
+    you log out. Nothing is queued for analysis on your behalf.</p>
+  <p><strong>The one exception, stated plainly: the chat.</strong> If you use
+    &ldquo;Talk to your data&rdquo;, that conversation is kept for 90 days for
+    quality review (below). We strip the lines naming <em>your</em> top tracks
+    and artists out of the stored copy before writing it — but your question and
+    the reply are kept as written, so a name you type — or one the answer
+    mentions back to you — is in that
+    log. If you would rather it were not, don't use the chat, or email and it
+    will be deleted.</p>
   <p><strong>How that is enforced, specifically:</strong> every write path into
     the shared corpus — the dashboard fetch, the artist page, playlist import —
     is gated on the session being the owner's Spotify account. The gate fails
