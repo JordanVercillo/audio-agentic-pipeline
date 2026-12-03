@@ -30,12 +30,16 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 if __name__ == "__main__":
-    # Warm the local LLM(s) in the background (A3) so the first /ask isn't a
-    # ~90 s cold load — no-op unless the model is ollama:… ; never blocks
-    # startup. K2d split: warm BOTH the primary (story/classify) and the tool
-    # model when they differ. On a 12 GB card the two can't stay co-resident, so
-    # warm the TOOL model LAST — the /chat tool loop is the latency-sensitive
-    # surface, and keep_alive holds whichever was touched most recently.
+    # Warm the local LLM(s) in the background (A3) so the first chat turn isn't a
+    # cold load (86.8 s measured) — no-op unless the model is ollama:… ; never
+    # blocks startup.
+    #
+    # D-101: the default config is now ONE model, so this warms once and that
+    # model stays resident. The two-model branch below is kept for a deliberate
+    # re-split (WEBAPP_TOOLS_LLM_MODEL): on a 12 GB card two models can't stay
+    # co-resident, so the TOOL model is warmed LAST — the /chat tool loop is the
+    # latency-sensitive surface and keep_alive holds whichever was touched most
+    # recently. Running one model is precisely what avoids that eviction fight.
     import threading
 
     from src.webapp import config

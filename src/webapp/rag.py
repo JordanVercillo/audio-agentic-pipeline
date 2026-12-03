@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from typing import Any, Optional
 
@@ -84,6 +85,33 @@ _OLLAMA_NUM_CTX = 8192
 _OLLAMA_NUM_PREDICT = 1024
 _OLLAMA_TIMEOUT = 120  # seconds — covers a cold model load; warm calls are ~3-8 s
 
+# V1 (D-101): THINKING OFF. Measured 2026-12-03 on the same story prompt, warm:
+#
+#   gemma4:e4b                 4.5 s   565 output tokens → 354 chars of answer
+#   qwen3:8b  think=default    6.3 s   339 output tokens → 351 chars
+#   qwen3:8b  think=False      3.1 s    89 output tokens → 354 chars
+#   qwen3:4b  think=default    9.2 s  1024 output tokens →   0 chars (all
+#                                      reasoning; hit the cap before answering)
+#
+# The chat was slow because the models were paying for reasoning tokens the
+# visitor never sees — not because they were too large. Turning thinking off
+# cuts the story turn to a third of its output and its latency, and it is what
+# lets ONE model serve every surface (see config.rag_model): qwen3:8b already
+# defends the injection gate 5/5 and holds the best golden score, so with
+# thinking off it is both the fastest and the safest option available.
+#
+# Harmless on non-thinking models — Ollama accepts and ignores the flag
+# (verified against gemma4:e4b and gemma2:2b).
+#
+# Env-overridable (WEBAPP_LLM_THINK=1) because the D-42 gate has to be able to
+# MEASURE both settings on the same corpus. A knob the eval cannot sweep is a
+# claim nobody can check.
+_THINK_ON = {"1", "true", "yes"}
+
+
+def _think_enabled() -> bool:
+    return os.environ.get("WEBAPP_LLM_THINK", "").strip().lower() in _THINK_ON
+
 # The grounding sentinel for "this visitor has no retrieved data yet" — the
 # answer() path short-circuits to the deterministic fallback on it (no LLM call).
 _EMPTY_GROUNDING = "(no listening data available)"
@@ -116,6 +144,7 @@ def _ollama_chat_messages(model: str, messages: list[dict]) -> Optional[str]:
             "model": model,
             "messages": messages,
             "format": "json", "stream": False,
+            "think": _think_enabled(),  # D-101 — don't pay for unseen reasoning
             "options": {"num_ctx": _OLLAMA_NUM_CTX,
                         "num_predict": _OLLAMA_NUM_PREDICT, "temperature": 0},
             "keep_alive": "10m",  # keep it resident so back-to-back asks are warm
@@ -360,8 +389,20 @@ class TasteRAG:
         strongest surface per the K1 probe). Returns {answer, source, model, …};
         falls back to the deterministic profile narrative if the model is absent
         or empty. Never raises."""
+        # NO GLOSSARY in the story grounding (2026-12-03). The glossary exists so
+        # a model answering a QUESTION can say what a column means — that is the
+        # ad-hoc path's job. The story has no question, and the prompt tells the
+        # model to answer from DATA and cite from DATA, so a glossary sitting in
+        # the data block is material to report: live, every story ended with
+        # "the feature glossary reveals that tempo_bpm is beats per minute and
+        # rms_mean is perceived loudness", which is true, grounded, cited — and
+        # about the dictionary instead of the listener.
+        #
+        # Removing it is the fix; the jargon guard below stays as the backstop,
+        # because "the model will not quote what we did not send" is an
+        # assumption and the guard is a check.
+        grounding = _grounding_text(taste, {})
         glossary = self.fs.feature_glossary(_GLOSSARY_FEATURES) if self.fs else {}
-        grounding = _grounding_text(taste, glossary)
         if self._wants_llm() and grounding != _EMPTY_GROUNDING:
             try:
                 # gemma4 in chat mode returns EMPTY when the user turn is just
@@ -369,8 +410,28 @@ class TasteRAG:
                 # anchors the story task and it delivers.
                 r = self._grounded_reply("story", grounding, "REQUEST: Write my data story now.")
                 if r is not None:
-                    return {"answer": r["text"], "source": "llm", "model": self.model,
-                            "cited": r["cited"], "grounding": grounding, "raw": r["raw"]}
+                    # JARGON GUARD (2026-12-03, caught on the live site). The
+                    # grounding carries the feature glossary so the model knows
+                    # what a column MEANS; it is not material to quote. On the
+                    # live chat the model transcribed it instead of using it —
+                    # the opening story read "the rms_mean represents Root Mean
+                    # Square energy… replacing Spotify's deprecated 'energy'
+                    # field", which is the dictionary, not the listener.
+                    #
+                    # `describe_cluster` already degrades on this exact failure
+                    # (the first-retrain finding); the story path simply never
+                    # had the check, and the story is the FIRST thing a visitor
+                    # reads. Same rule, same function: leak an internal column
+                    # name or a z-score and you get the deterministic story,
+                    # which is grounded, instant and never jargon.
+                    dims = [{"feature": k} for k in glossary]
+                    if _has_jargon(r["text"], dims):
+                        logger.info("RAG story leaked feature jargon — "
+                                    "deterministic fallback")
+                    else:
+                        return {"answer": r["text"], "source": "llm",
+                                "model": self.model, "cited": r["cited"],
+                                "grounding": grounding, "raw": r["raw"]}
             except Exception as exc:  # noqa: BLE001 — never fail the page
                 logger.warning("RAG story failed (%s) — deterministic fallback", exc)
         return {"answer": self._fallback(taste), "source": "fallback",

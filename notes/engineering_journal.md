@@ -2139,3 +2139,105 @@ that decides whether a number means anything.
 
 > Do not let a number into a recommendation until you have opened it — call the
 > endpoint the doc describes, and `GROUP BY` the count before you spend it.
+
+---
+
+## 78 — The chat was not slow because the model was big. It was paying for thought nobody reads.
+
+**2026-12-03.** The report was "our current model is too long for the chat
+functionality", and the obvious reading is *too large* — so the obvious move is
+a smaller model. I pulled two (`qwen3:4b`, `llama3.2:3b`) before measuring, which
+was the wrong order.
+
+The measurement on one story prompt, warm:
+
+```
+gemma4:e4b                4.5 s   565 output tokens → 354 chars of answer
+qwen3:8b  think=default    6.3 s   339 output tokens → 351 chars
+qwen3:8b  think=False      3.1 s    89 output tokens → 354 chars
+qwen3:4b  think=default    9.2 s  1024 output tokens →   0 chars
+```
+
+`qwen3:4b` — the *small* model, the one I downloaded to fix the problem — was
+the slowest and returned nothing: it spent its whole generation budget
+reasoning and hit the cap before it reached the answer field. Meanwhile the
+largest model in the comparison became the fastest by turning one flag off.
+
+The ratio that mattered was never parameters-to-latency, it was **output tokens
+to delivered characters.** `gemma4:e4b` emitted 565 tokens to say 354
+characters; with thinking off, `qwen3:8b` emitted 89 for the same 354. Nothing
+about the model was wrong. We were paying generation time for reasoning the
+visitor never sees, and the fix cost one key in the request body.
+
+And it collapsed a design. The two-model split (K2d) existed because the fast
+model obeyed prompt injections and the safe one was slow. Once thinking was off,
+the *safe* model was also the fast one — so the split dissolved, and with it a
+whole second cold model load (86.8 s measured) on an app that runs on demand.
+
+> **The realization:** "too slow" is a latency symptom, and latency has a
+> numerator and a denominator. Measure work-done-per-token before you go
+> shopping for a different model — the cheapest speedup is often to stop paying
+> for output that never reaches the page.
+
+---
+
+## 79 — The privacy page was the one thing I could not test my way to.
+
+**2026-12-03.** `privacy.html` said a visitor's listening data was "never
+written to a database". The dashboard wrote 150 track names and their top
+artists into the shared corpus on every authed load, and `/library` served that
+corpus publicly. Both statements had been true of *something* once; neither was
+true of the system.
+
+What is worth recording is not the bug — it is that **995 tests and a 28-route ×
+4-persona matrix all passed while it was live.** Every one of them asserted that
+the writes *worked*. The route matrix even had a column for side effects, and
+`GET /dashboard[user]` listed `ENQUEUE` as *expected*. The test suite was not
+silent about the behaviour; it was documenting it approvingly.
+
+A test can only fail against a property somebody wrote down, and nobody had
+written down "a visitor's names never reach a public page". So the fix was two
+things, and the second is the durable one:
+
+1. The write gate — only the owner's session writes (D-99).
+2. `test_privacy_boundary.py` — seed a non-owner session, load the dashboard,
+   assert the row count did not move; then go anonymous and assert the public
+   pages contain none of their names.
+
+That second test is the privacy page, executable. The sentence and the assertion
+now live or die together.
+
+> **The realization:** a claim in user-facing copy is a specification, and an
+> unasserted specification is a wish. When prose promises a behaviour, the
+> promise belongs in the test suite — otherwise the suite will happily prove
+> the opposite behaviour works.
+
+---
+
+## 80 — The model recited the dictionary because we handed it the dictionary.
+
+**2026-12-03.** After the model swap, the chat's opening story ended: *"the
+feature glossary reveals that tempo_bpm is beats per minute and rms_mean is
+perceived loudness."* Grounded, cited, true — and about the schema instead of
+the listener.
+
+My first fix was a guard: reuse the `_has_jargon` check that already protected
+cluster descriptions, and degrade a leaking story to the deterministic one. It
+worked, and the live site went straight back to the fallback **every time** —
+I had made the flagship surface's model path dead and called it a pass.
+
+The cause was upstream and embarrassing when I looked: the story's grounding
+carried the feature glossary, and the prompt says *answer from DATA, cite from
+DATA*. The model did exactly as told. The glossary is there so an ad-hoc
+question like "what is brightness?" can be answered; a data story has no
+question, so for the story it is not context, it is **material to report**.
+
+Removing it from the story grounding fixed it in one line. The guard stayed —
+"the model will not quote what we did not send" is an assumption, and the guard
+is the check — but it is now the backstop it was meant to be rather than the
+load-bearing path.
+
+> **The realization:** when a model talks about the wrong thing, look at what is
+> in the context window before you add a rule forbidding it. A guard that fires
+> every time is not a guard, it is a feature switched off — and the thing to fix
+> is upstream of it.

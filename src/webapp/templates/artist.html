@@ -61,7 +61,7 @@
   </form>
   <p class="cap">Queues the unanalyzed ones for download + local DSP (~50 s each) —
     they join your library and the corpus permanently.
-    <a href="/queue">Watch the queue →</a></p>
+    {% if is_owner %}<a href="/queue">Watch the queue →</a>{% endif %}</p>
   {% endif %}
   {% elif guest %}
   <p class="muted">Live Spotify comparisons need a login — the demo is read-only.

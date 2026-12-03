@@ -24,7 +24,10 @@ def test_build_system_is_one_encoding_per_mode():
         # cited is required BEFORE the answer field (copy-anchoring)
         assert sys.index('"cited"') < sys.index('"' + {
             "adhoc": "answer", "story": "answer", "profile": "narrative"}[mode] + '"')
-    assert PROMPT_VERSION == "rtcros-v1"
+    assert PROMPT_VERSION == "rtcros-v2"
+    # the no-internal-names rule applies to EVERY mode, not just clusters
+    for mode in ("adhoc", "story", "profile"):
+        assert "NEVER write an internal column name" in build_system(mode)
 
 
 def test_verify_drops_hallucinated_citations():
@@ -70,3 +73,63 @@ def test_is_empty_reply_guards_blank_and_unparsed():
     assert is_empty_reply({"answer": ""}, "adhoc") is True        # blank (the probe's T4)
     assert is_empty_reply({"answer": "ok"}, "adhoc") is False
     assert is_empty_reply({"story": []}, "story") is True         # no sections
+
+
+def test_story_degrades_when_the_model_transcribes_the_glossary():
+    """2026-12-03, caught on the live site: the chat's OPENING story quoted the
+    feature dictionary back at the visitor ("the rms_mean represents Root Mean
+    Square energy… replacing Spotify's deprecated 'energy' field").
+
+    The grounding carries the glossary so the model knows what a column means,
+    not so it can recite it. `describe_cluster` already degraded on this exact
+    failure; the story path had no check, and the story is the first thing
+    anybody reads. Assert the guard, not the prose.
+    """
+    from .rag import TasteRAG
+
+    class _FS:
+        def feature_glossary(self, names):
+            return {n: f"{n} means something" for n in names}
+
+    rag = TasteRAG(feature_store=_FS(), model="ollama:test-model")
+    leaked = ("Your rms_mean is high and your spectral_centroid_mean is bright, "
+              "replacing Spotify's deprecated energy field.")
+    rag._grounded_reply = lambda *a, **k: {           # noqa: SLF001 — the seam
+        "text": leaked, "cited": [], "raw": leaked}
+    out = rag.story({"profile": {"message": "Across your tracks: upbeat."}})
+    assert out["source"] == "fallback", "a jargon-leaking story must not ship"
+    assert "rms_mean" not in out["answer"]
+
+    clean = "Your sound is loud and bright, and it has got brighter since spring."
+    rag._grounded_reply = lambda *a, **k: {           # noqa: SLF001
+        "text": clean, "cited": [], "raw": clean}
+    ok = rag.story({"profile": {"message": "Across your tracks: upbeat."}})
+    assert ok["source"] == "llm" and ok["answer"] == clean
+
+
+def test_the_story_grounding_carries_no_feature_glossary():
+    """2026-12-03: the story is about the listener, not about column names.
+
+    The glossary belongs to the ad-hoc path, where somebody may actually ask
+    what a feature means. Sent in the STORY's data block it became material to
+    report — every live story closed by reciting the dictionary. Assert the
+    grounding, because that is the cause; the jargon guard is only the backstop.
+    """
+    from .rag import TasteRAG
+
+    captured = {}
+
+    class _FS:
+        def feature_glossary(self, names):
+            return {"rms_mean": "perceived loudness"}
+
+    rag = TasteRAG(feature_store=_FS(), model="ollama:test-model")
+
+    def _spy(mode, grounding, directive):
+        captured["grounding"] = grounding
+        return {"text": "Your sound is loud and bright.", "cited": [], "raw": "x"}
+
+    rag._grounded_reply = _spy                        # noqa: SLF001 — the seam
+    rag.story({"profile": {"message": "Across your tracks: upbeat."}})
+    assert "rms_mean" not in captured["grounding"]
+    assert "perceived loudness" not in captured["grounding"]

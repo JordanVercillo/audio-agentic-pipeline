@@ -533,3 +533,20 @@ a.prov-glyph:hover { text-decoration: underline; }
 .era-dot   { fill: var(--accent, #6ae3a8); stroke: var(--surface, #111);
              stroke-width: 2; }
 .era-axis  { fill: var(--muted, #9aa); font-size: 11px; }
+
+/* ── V1/V2 honesty markers (2026-12-03) ─────────────────────────────────────
+   The project is mid-phase and the site should say so where a visitor will
+   actually see it, rather than in a README they will never open. */
+.verpill {
+  display: inline-block; margin-left: .45rem; padding: .05rem .4rem;
+  font-size: .68rem; font-weight: 700; letter-spacing: .04em;
+  border: 1px solid currentColor; border-radius: 999px;
+  text-decoration: none; opacity: .62; vertical-align: .18em;
+}
+.verpill:hover { opacity: 1; }
+.v1note {
+  margin: 1rem 0 1.1rem; padding: .7rem .9rem;
+  font-size: .86rem; line-height: 1.5;
+  border-left: 3px solid currentColor; border-radius: 3px;
+  opacity: .82; max-width: 62ch;
+}

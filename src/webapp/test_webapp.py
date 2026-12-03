@@ -1187,7 +1187,10 @@ def test_landing_explains_access_tiers(client, monkeypatch):
     r = client.get("/")
     assert "Browse freely" in r.text and 'href="/library"' in r.text  # D-18 public
     assert "Demo the experience" in r.text                            # guest tier
-    assert "Make it yours" in r.text and "capped at 5" in r.text      # pilot tier
+    # D-99 renamed this tier: a login shows you YOUR taste against the corpus,
+    # it does not add your library to it.
+    assert "See your own taste" in r.text and "capped at 5" in r.text  # pilot tier
+    assert "analyzed into the corpus" not in r.text, "the old V1-false promise"
     # without a demo snapshot the demo tier honestly disappears
     monkeypatch.setattr("src.webapp.app.load_demo_profile", lambda: None)
     r2 = client.get("/")
@@ -1742,19 +1745,6 @@ def test_warm_model_pings_ollama(monkeypatch):
     warm_model("ollama:gemma4:12b")   # best-effort preload
     assert hits["url"].endswith("/api/chat")
 
-
-def test_ask_route_surfaces_local_model(client, monkeypatch, tmp_path):
-    # A3: the /ask page credits the local model when Ollama answered.
-    from .rag import TasteRAG
-    monkeypatch.setattr(TasteRAG, "answer", lambda self, q, t: {
-        "answer": "Your vibe is bright indie.", "source": "llm",
-        "model": "ollama:gemma4:12b", "cited": []})
-    client.cookies.set(config.SESSION_COOKIE, _seed_session(taste={"profile": {}}))
-    r = client.post("/ask", data={"q": "vibe?"})
-    assert r.status_code == 200
-    assert "local gemma4:12b ($0)" in r.text             # honest, credits the $0 local model
-
-
 def _seed_session(taste=None, extra=None):
     from .app import _signer, _store
     sid = _store.new()
@@ -1775,12 +1765,6 @@ def _seed_guest_session(taste):
     sess["is_guest"] = True
     sess["taste"] = taste
     return _signer.sign(sid)
-
-
-def test_ask_unauthenticated_redirects_home(client):
-    r = client.post("/ask", data={"q": "hi"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/"
-
 
 def test_ingestion_status_pure():
     from ..store.cache import FeatureCache
@@ -1857,26 +1841,23 @@ def test_library_says_no_source_not_analyzing_for_dead_letters():
         shown=3, total=3, analyzed=0, my_count=0, viewer=False, authed=False)
     assert html.count("analyzing…") == 1            # only the live one
     assert "no source" in html and "Analysis stopped" in html
-    # exactly ONE queue link per analyzing row — a stopped row must not offer to
-    # watch a queue it isn't in. (The nav's own Queue tab is the other one, so
-    # this counts links inside the table body rather than the whole document.)
-    body = html.split("<tbody>", 1)[-1]
+    # D-100: /queue is owner-only, so a VISITOR gets the state as plain text —
+    # the row still says "analyzing…", it just doesn't link somewhere they
+    # cannot go.
+    assert 'href="/queue"' not in html
+
+    # For the OWNER the link is back, and still exactly one: a stopped row must
+    # not offer to watch a queue it isn't in.
+    owner_html = templates.env.get_template("library.html").render(
+        rows=[{"id": "a", "name": "Live", "artist": "A", "analyzed": False,
+               "queue_state": "analyzing"},
+              {"id": "b", "name": "Dead", "artist": "A", "analyzed": False,
+               "queue_state": "no_source"}],
+        tab="all", q="", sort="name", order="asc", sort_options=["name"],
+        shown=2, total=2, analyzed=0, my_count=0, viewer=True, authed=True,
+        is_owner=True)
+    body = owner_html.split("<tbody>", 1)[-1]
     assert body.count('href="/queue"') == 1
-
-
-def test_ask_without_dashboard_redirects_to_dashboard(client):
-    client.cookies.set(config.SESSION_COOKIE, _seed_session(taste=None))
-    r = client.post("/ask", data={"q": "hi"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/dashboard"
-
-
-def test_ask_returns_grounded_answer(client, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    client.cookies.set(config.SESSION_COOKIE, _seed_session(taste=_TASTE))
-    r = client.post("/ask", data={"q": "what is my vibe lately?"})
-    assert r.status_code == 200
-    assert "vibe lately" in r.text and "Muse" in r.text  # question echoed + grounded answer
-
 
 def test_chat_anon_redirects_and_viewer_gets_story(client, monkeypatch, tmp_path):
     from ..store.cache import FeatureCache
@@ -1909,25 +1890,6 @@ def test_chat_post_answers_logs_and_keeps_history(client, monkeypatch, tmp_path)
     assert "what is my vibe" in page.text and "Muse" in page.text      # Q + grounded A shown
     adhoc = [x for x in tc.recent_chat_turns() if x["mode"] == "adhoc"]
     assert len(adhoc) == 1 and adhoc[0]["user_question"] == "what is my vibe"
-
-
-def test_ask_logs_a_chat_turn(client, monkeypatch, tmp_path):
-    # D-47: every prompt + response is logged for the review flywheel.
-    from ..store.cache import FeatureCache
-    tc = FeatureCache(url=f"sqlite:///{tmp_path / 'log.db'}")
-    monkeypatch.setattr("src.webapp.app._feature_cache", lambda: tc)
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    client.cookies.set(config.SESSION_COOKIE, _seed_session(taste=_TASTE))
-    client.post("/ask", data={"q": "what is my vibe lately?"})
-    rows = tc.recent_chat_turns()
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["mode"] == "adhoc" and row["prompt_version"] == "rtcros-v1"
-    assert row["user_question"] == "what is my vibe lately?"
-    assert row["source"] in ("llm", "fallback") and row["parsed_answer"]
-    assert row["rendered_context"] and "Muse" in row["rendered_context"]  # the real grounding
-    assert row["chat_session_id"] and len(row["chat_session_id"]) == 32   # uuid4 hex, not the auth sid
-
 
 def test_map_caption_is_derived_from_the_points_actually_plotted(client, monkeypatch, tmp_path):
     """journal #27/#60: a caption that RESTATES a computed value is a second

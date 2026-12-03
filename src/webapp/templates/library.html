@@ -10,7 +10,7 @@
   <div class="tabs" role="tablist">
     <a class="tab{{ ' is-active' if tab == 'all' else '' }}" href="/library">All songs <b>{{ total }}</b></a>
     {% if viewer %}<a class="tab{{ ' is-active' if tab == 'mine' else '' }}" href="/library?tab=mine">My songs <b>{{ my_count }}</b></a>{% endif %}
-    {% if authed %}<a class="tab" href="/playlists">Playlists →</a>{% endif %}
+    {% if is_owner %}<a class="tab" href="/playlists">Playlists →</a>{% endif %}
     {% if is_owner and ns_count %}<a class="tab{{ ' is-active' if ns_filtered else '' }}"
        href="/library?filter=needs-source">Needs source <b>{{ ns_count }}</b></a>{% endif %}
   </div>
@@ -20,8 +20,10 @@
   {% endif %}
 
   {% if tab == 'playlists' %}
-  <p class="cap">Playlist import lives on its own page now —
-    <a href="/playlists">open Your playlists →</a></p>
+  <p class="cap">{% if is_owner %}Playlist import lives on its own page now —
+    <a href="/playlists">open Your playlists →</a>{% else %}Playlist import is the
+    owner's action in V1 — an import writes track names into this one shared
+    corpus, so only the owner can grow it. Per-viewer libraries are V2.{% endif %}</p>
   {% else %}
 
   {% if tab == 'mine' and why_n %}<p class="cap">{{ why_n|safe }}</p>{% endif %}
@@ -85,7 +87,7 @@
            title="Open the source audio on YouTube and check it yourself{{ ' — low match confidence' if r.provenance == 'low' else '' }}">{{ '✓' if r.provenance == 'ok' else '~' }}</a>
         {% elif r.provenance %}<span class="prov-glyph {{ r.provenance }}" title="Owner-supplied audio file (no public link)">⏏</span>
         {% else %}<span class="prov-glyph none" title="Source not recorded yet">∅</span>{% endif %}</td>
-      <td>{% if r.queue_state == 'analyzing' %}<a class="cap" href="/queue">analyzing…</a>
+      <td>{% if r.queue_state == 'analyzing' %}{% if is_owner %}<a class="cap" href="/queue">analyzing…</a>{% else %}<span class="cap">analyzing…</span>{% endif %}
         {% elif r.queue_state == 'retry_pending' %}<span class="cap waiting"
           title="An earlier attempt to find this track's audio failed. It is queued to be retried — it is not being analyzed right now, which is why it isn't on the queue page.">retry queued</span>
         {% elif r.queue_state == 'no_source' %}<span class="cap stopped"

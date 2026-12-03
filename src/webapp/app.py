@@ -316,13 +316,31 @@ def _collapse_twin_rows(ranges: list[dict], dupes: dict[str, str]) -> list[dict]
     return ranges
 
 
-def build_dashboard_context(client: Any, cache: FeatureCache) -> dict[str, Any]:
+def build_dashboard_context(client: Any, cache: FeatureCache,
+                            persist: bool = True) -> dict[str, Any]:
     """
     Fetch the visitor's top tracks (3 ranges) and describe their OWN analyzed
     songs from the shared cache: hits render real acoustic features now, misses
     are queued for background extraction (analyze once, ever — D-11).
 
     `client` supplies the tracks and `cache` the features — both mockable in tests.
+
+    **`persist` is the V1 privacy boundary (D-99).** The cache is ONE SHARED
+    corpus with no per-user attribution — `remember_meta`/`remember_artists`
+    write track and artist NAMES, and those names are then served on the PUBLIC
+    `/library`, `/artists` and `/song` surfaces (D-18/D-40). So a visitor who is
+    not the owner would have had 150 track names plus their top artists copied
+    out of their account into a public page on every dashboard load, while
+    `privacy.html` promised their listening data was "never written to a
+    database".
+
+    `persist=False` makes a non-owner dashboard READ-ONLY — exactly like the
+    guest replica already is (D-30): we still read the corpus to show which of
+    *their* songs we have analysed, but we write nothing and queue nothing. The
+    owner's own session keeps `persist=True`, which is what grows the corpus.
+
+    Per-viewer scoping with a real membership fact at (user × track) is V2
+    (D-92); this is the V1 answer that makes the privacy page true today.
     """
     ranges: list[dict[str, Any]] = []
     all_ids: list[str] = []
@@ -356,8 +374,11 @@ def build_dashboard_context(client: Any, cache: FeatureCache) -> dict[str, Any]:
     # what flags a brand-new twin, so canonicalization runs AFTER it — and all
     # derived values (cached/coverage/profile/drift) are built from the
     # CANONICAL ids so the same recording never votes twice (red-team #3).
-    cache.remember_meta(meta_items)
-    cache.enqueue(all_ids)               # misses → extraction queue (idempotent)
+    # D-99: only the OWNER's session writes to the shared corpus. A non-owner
+    # dashboard is computed read-only — nothing of theirs is stored or queued.
+    if persist:
+        cache.remember_meta(meta_items)
+        cache.enqueue(all_ids)           # misses → extraction queue (idempotent)
     dupes = cache.duplicate_flags()
     per_range_ids = canonicalize_range_ids(per_range_ids, dupes)
     all_ids = canonicalize_ids(all_ids, dupes)
@@ -379,7 +400,9 @@ def build_dashboard_context(client: Any, cache: FeatureCache) -> dict[str, Any]:
         "range_ids": per_range_ids,
         "profile": absolute_profile(rows),
         "drift": drift_over_rows(per_range_rows),
-        "artists": _top_artists(client, cache),
+        # D-99: `cache=None` renders the artist strip WITHOUT persisting a
+        # non-owner's top artists into the public artist_meta table.
+        "artists": _top_artists(client, cache if persist else None),
         "coverage": {"analyzed": coverage["cached"], "total": coverage["total"],
                      "analyzing": coverage["queued"] + coverage["running"]},
         "track_total": len(set(all_ids)),
@@ -781,7 +804,10 @@ def create_app() -> FastAPI:
             return RedirectResponse("/", status_code=303)
         try:
             client = auth_web.client_from_session(session)
-            ctx = build_dashboard_context(client, _feature_cache())
+            # D-99: only the owner's own session may write names into the
+            # shared, publicly-served corpus. Everyone else reads it.
+            ctx = build_dashboard_context(
+                client, _feature_cache(), persist=_is_owner(session))
         except auth_web.AuthError as exc:
             # The TOKEN is the problem — this session cannot be recovered, so
             # dropping it and asking for a fresh login is the honest move.
@@ -829,26 +855,12 @@ def create_app() -> FastAPI:
         range_ids = (session.get("taste") or {}).get("range_ids") or {}
         return {"authed": True, **ingestion_status(range_ids, _feature_cache())}
 
-    @app.post("/ask", response_class=HTMLResponse)
-    def ask(request: Request, q: str = Form("")):
-        session = request.state.session
-        if not auth_web.is_authenticated(session):
-            return RedirectResponse("/", status_code=303)
-        taste = session.get("taste")
-        if not taste:  # dashboard hasn't been loaded this session
-            return RedirectResponse("/dashboard", status_code=303)
-        question = (q or "").strip()
-        if not question:
-            return RedirectResponse("/dashboard", status_code=303)
-        t0 = time.monotonic()
-        result = TasteRAG(_feature_store()).answer(question, taste)
-        _log_turn(session, mode="adhoc", question=question, result=result,
-                  latency_ms=int((time.monotonic() - t0) * 1000))
-        return templates.TemplateResponse(request, "ask.html", {
-            "authed": True, "question": question,
-            "answer": result["answer"], "source": result["source"],
-            "model": result.get("model"),
-        })
+    # V1 simplification (D-100): the single-shot /ask route is GONE. It was the
+    # first LLM surface; /chat does the same grounded Q&A with a tool loop, the
+    # injection gate and conversation history, so keeping both meant two
+    # user-facing answers to the same question and two things to explain.
+    # `TasteRAG.answer()` is unchanged — /chat's adhoc turns call it, and the
+    # golden eval set still grades it under the "ask" case kind.
 
     _CHAT_HISTORY_MAX = 20  # display turns kept (drop-oldest); D-43
 
@@ -1393,17 +1405,22 @@ def create_app() -> FastAPI:
                 live_dark = True
             else:
                 recs = df.to_dict("records")
-                cache.remember_meta(recs)  # names/art/popularity → worker-searchable
+                # D-99: only the OWNER's actions write names into the corpus,
+                # which /library and /artists serve publicly.
+                owner_here = _is_owner(session)
+                if owner_here:
+                    cache.remember_meta(recs)  # names/art/popularity → worker-searchable
                 have = cache.cached_ids([r["spotify_track_id"] for r in recs])
                 live_rows = [{"id": r["spotify_track_id"],
                               "name": r.get("track_name"),
                               "popularity": r.get("popularity"),
                               "analyzed": r["spotify_track_id"] in have}
                              for r in recs]
-                can_analyze = any(not r["analyzed"] for r in live_rows)
+                can_analyze = owner_here and any(not r["analyzed"] for r in live_rows)
 
         return templates.TemplateResponse(request, "artist.html", {
-            **_viewer_flags(session), "artist": card, "artist_id": artist_id,
+            **_viewer_flags(session), "is_owner": _is_owner(session),
+            "artist": card, "artist_id": artist_id,
             "yours": yours, "similar": sim, **ctx_albums,
             "live_rows": live_rows, "live_dark": live_dark,
             "can_analyze": can_analyze})
@@ -1416,6 +1433,10 @@ def create_app() -> FastAPI:
         session = request.state.session
         if not auth_web.is_authenticated(session):
             return RedirectResponse("/", status_code=303)
+        # D-99: enqueueing writes track names into the public corpus, so it is
+        # the owner's action only. Fail-closed for everyone else.
+        if not _is_owner(session):
+            return RedirectResponse(f"/artist/{artist_id}", status_code=303)
         if not _ARTIST_ID_RE.fullmatch(artist_id or ""):
             return RedirectResponse("/artists", status_code=303)
         cache = _feature_cache()
@@ -1480,12 +1501,17 @@ def create_app() -> FastAPI:
 
     @app.get("/playlists", response_class=HTMLResponse)
     def playlists_page(request: Request):
-        """Import from YOUR playlists (Epic I). Authed-only (needs a live token);
-        if the session's token predates the scope change, render a re-consent CTA
+        """Import from YOUR playlists (Epic I). OWNER-ONLY since V1 (D-99/D-100):
+        an import copies the playlist's track names into the one shared corpus
+        that /library and /artists serve publicly, so it is the owner's action
+        alone until per-viewer corpora land in V2 (D-92). Needs a live token; if
+        the session's token predates the scope change, render a re-consent CTA
         instead of a broken fetch."""
         session = request.state.session
         if not auth_web.is_authenticated(session):
             return RedirectResponse("/", status_code=303)
+        if not _is_owner(session):
+            return RedirectResponse("/library", status_code=303)
         flags = _viewer_flags(session)
         # server-side flash (trusted, built from ints) — NEVER a query param, so a
         # crafted /playlists?msg=<script> can't reach the |safe render.
@@ -1520,6 +1546,11 @@ def create_app() -> FastAPI:
         session = request.state.session
         if not auth_web.is_authenticated(session):
             return RedirectResponse("/", status_code=303)
+        # D-99: importing a playlist copies ITS TRACK NAMES into the shared,
+        # publicly-served corpus — the most personal write in the app. V1 makes
+        # it the owner's action only; per-viewer corpora are V2 (D-92).
+        if not _is_owner(session):
+            return RedirectResponse("/library", status_code=303)
         if not auth_web.has_playlist_scope(session):
             return RedirectResponse("/playlists", status_code=303)  # re-consent CTA
         if not _PLAYLIST_ID_RE.fullmatch(playlist_id or ""):
@@ -1694,10 +1725,17 @@ def create_app() -> FastAPI:
 
     @app.get("/queue", response_class=HTMLResponse)
     def queue_page(request: Request):
-        """The live extraction queue (owner ask, session 36): what's analyzing
-        NOW and what's up next, in the worker's true FIFO order, with the honest
-        ~50 s/track ETA. PUBLIC — the same posture as /library, which already
-        shows every unanalyzed track as 'analyzing…' (D-18 corpus data)."""
+        """The live extraction queue: what's analyzing NOW and what's up next, in
+        the worker's true FIFO order, with the honest ~50 s/track ETA.
+
+        OWNER-ONLY since V1 (D-100). This is an OPERATIONS view — a backlog and
+        an ETA for a worker only the owner can feed (D-99) — so to anybody else
+        it is either empty or a list of someone else's pending work. It carried
+        no product value and was the least-ready thing an external reviewer
+        could land on, so it left the nav and the route fails closed."""
+        session = request.state.session
+        if not _is_owner(session):
+            return RedirectResponse("/library", status_code=303)
         cache = _feature_cache()
         rows = cache.queue_rows()
         # `queue_rows` is display-capped, so len(rows) is the size of the LIST,
@@ -1706,7 +1744,6 @@ def create_app() -> FastAPI:
         # can land at once, that gap is the difference between 3 hours and a day.
         n = cache.queue_count()
         eta_min = max(1, round(n * _SECONDS_PER_TRACK / 60)) if n else 0
-        session = request.state.session
         return templates.TemplateResponse(request, "queue.html", {
             **_viewer_flags(session),
             "rows": rows, "n": n, "shown": len(rows), "eta_min": eta_min,

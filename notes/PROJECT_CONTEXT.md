@@ -2,46 +2,33 @@
 
 ## ⏭️ RESUME HERE (30-second orientation)
 
-- **Project:** Vercillo Analytics — a data-engineering portfolio pipeline:
-  Spotify top tracks → YouTube audio acquisition → local DSP (77-dim features)
-  → medallion warehouse (Parquet, star schema) → taste analytics + an LLM/agent
-  surface. Exists BECAUSE the Feb-2026 Spotify API removed `/audio-features` —
-  the local-DSP layer is the interesting part.
-- **Portfolio target:** Data Engineer – Platform. Pipelines, data quality,
-  developer experience, and "systems that enable AI agents to interact with
-  data infrastructure" — this repo's own agent harness is evidence for the last.
-- **Corpus (live):** 1,965 analysed tracks · ~900 artists · 83 features · 16
-  marts · **two fact grains** (`fact_track_features`, `fact_section`).
-- **Verified 2026-11-27:** **996 tests pass**, **26/26 warehouse flags FALSE**,
-  `docs_facts.py` reports 0 stale claims. P0–P7 complete; Epics A–E of
-  APP_SPEC v2 built and live at $0.
-- **Live:** the app now serves from **`audio-features.vercilloanalytics.com`**
-  (fe95f1f, f4d58f6 — the apex and `www` serve the resume site instead).
-  Cloudflare tunnel → `cloudflared` Windows service → localhost:8000.
-  **Runs ON-DEMAND** via `start_app.bat` / `stop_app.bat` / `status_app.bat` /
-  `deploy_app.bat` — not 24/7, and autostart is deliberately not registered.
-  The app does not hot-reload: run `deploy_app.bat` after any commit.
-- **Phase 2 is RATIFIED** (`docs/PHASE2_ROADMAP.md`, decisions **D-76…D-98**):
-  a **platform** phase, not a scale phase. The app becomes **per-viewer scoped
-  with a shared, honestly-named comparison base** (D-91); the reference plane
-  supplies **labels, never features** (D-94). Declined on measured evidence:
-  the 1M-track gate, MPD intake, a private data repo, LLM playlist
-  classification, an availability SLO.
-- **➡️ NEXT ACTION — S0′, and it blocks everything else in Phase 2.**
-  Re-verified unbuilt 2026-11-27: `corpus_source` appears **nowhere** in
-  `src/`, `privacy.html` still promises listening data is *"never written to a
-  database"*, and `app.py:359` still writes 150 track + artist names into the
-  shared corpus on every authed `/dashboard` load. Build: a **membership fact
-  at (user × track)** (D-92 — `corpus_source` alone is a first-writer stamp and
-  loses the owner a song when a colleague logs in first), public surfaces
-  scoped to the viewer, `privacy.html` rewritten to be **true and derived**,
-  `/queue` gated or de-named, and the tripwire that seeds a pilot session and
-  asserts an anon `GET /library` `/artists` `/queue` contains none of their
-  names. **Do not publish a description of the exposure before the fix.**
-- **How to work:** `/resume` → work → `/wrap-session`. `/orchestrator` for a
-  build spanning ≥2 domains, `/pipeline-partner` for single-domain design,
-  `/warehouse-audit` after any pipeline run or transform change. Ground rules
-  in `CLAUDE.md`.
+- **Project:** Spotify top tracks → YouTube audio → local DSP (83 features) →
+  medallion warehouse (Parquet, star schema) → taste analytics + LLM/agent
+  surfaces. Exists because Feb-2026 Spotify removed `/audio-features`.
+- **Verified 2026-12-03:** 995 tests · ruff clean · 26/26 warehouse flags FALSE ·
+  0 stale doc claims · golden 8/15 · injection gate 5/5 PASS · chat verified live.
+- **V1 is declared and labelled** — V1 pill in the site header, V1/V2 note on the
+  landing page, `HOW_IT_WORKS.md §0`. New reference: `docs/DATA_MODEL.md`
+  (DFD + every table's grain, key, row count).
+- **D-99 (shipped, replaces the old S0′):** only the OWNER's session writes to the
+  shared corpus — dashboard, artist page and playlist import all gated,
+  fail-closed. `privacy.html` rewritten and true. Tripwire:
+  `src/webapp/test_privacy_boundary.py`.
+- **D-100 (shipped):** `/ask` deleted (`/chat` supersedes it — see
+  `DELETIONS.md`); `/queue` + `/playlists` owner-only; nav trimmed to 7;
+  `/classify` kept (it is the golden set's structured-output case).
+- **D-101 (shipped):** ONE local model — `qwen3:8b`, **thinking OFF**. The chat
+  was slow from reasoning tokens, not model size (journal #78,
+  `evals/runs/2026-12-03_qwen3-8b_think-sweep.txt`). `WEBAPP_LLM_THINK=1` → 9/15
+  at 2.3× wall-clock.
+- **Live:** `audio-features.vercilloanalytics.com`, ON-DEMAND via
+  `start_app.bat` / `deploy_app.bat`. **No hot-reload** — deploy after a commit.
+- **Context:** an Aritzia *AI Enablement* interview is live; posting + evidence
+  map + gaps in `vercillohome/career/prep/aritzia-ai-engineer-R0025021.md`.
+- **➡️ NEXT ACTION — V2 slice 1: the membership fact at (user × track)** (D-92,
+  `docs/PHASE2_ROADMAP.md`, grain change in `DATA_MODEL.md §7`). V1's write gate
+  made the privacy page true; the membership fact is what makes a viewer's
+  library their own instead of a comparison against the owner's.
 
 ---
 
@@ -2097,3 +2084,30 @@ narrative goes to `notes/engineering_journal.md`, plans to
   week as R1 (D-94 — the API is 3.5 yrs past its announced shutdown), and
   re-probe the public-playlist path before S5e (D-86). NEW SESSION: run
   `/resume`.**
+
+- **2026-12-03 — V1 declared, the privacy exposure closed, the surfaces cut, one
+  model again.** Driven by an Aritzia *AI Enablement* interview: the posting is
+  documented with a requirement-by-requirement evidence map and the honest gaps
+  in `vercillohome/career/prep/aritzia-ai-engineer-R0025021.md`.
+  **D-99:** the S0′ exposure is FIXED — `build_dashboard_context(..., persist=)`
+  plus owner gates on the artist page, `/artist/{id}/analyze` and playlist
+  import mean only the owner's session writes to the publicly-served corpus;
+  `privacy.html` rewritten to be true and derived; `test_privacy_boundary.py`
+  asserts a non-owner writes zero rows and that anon `/library` `/artists` carry
+  none of their names. **D-100:** `/ask` deleted (logged in `DELETIONS.md`),
+  `/queue` + `/playlists` owner-only, nav 10 → 7, `/classify` deliberately KEPT
+  because it is the golden set's structured-output case — my own framing of it as
+  "the declined feature" was wrong and would have deleted graded coverage.
+  **D-101:** one model again — `qwen3:8b` with thinking OFF, which matched the
+  shipped model's golden score, kept the 5/5 injection gate and removed a second
+  cold model load; the no-column-names rule moved into the shared `_STOP`
+  (`rtcros-v2`) and the story grounding stopped carrying the glossary, which took
+  golden 7/15 → 8/15. New reference `docs/DATA_MODEL.md` (two DFDs + every
+  table's grain, key and row count), linked from the front door and README; the
+  site now labels V1 and says V2 is in progress. Journal #78, #79, #80.
+  Verified: 995 tests, ruff clean, 26/26 flags FALSE, 0 stale doc claims, and a
+  live browser pass (landing, privacy, how-it-works, nav, `/queue` redirect,
+  guest dashboard, chat story + a real tool-loop answer).
+  **Left off: V1 is review-ready and labelled. NEXT = V2 slice 1, the membership
+  fact at (user × track) (D-92) — the write gate made the privacy page true but
+  the comparison base is still the owner's library. NEW SESSION: run `/resume`.**

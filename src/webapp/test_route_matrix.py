@@ -63,7 +63,6 @@ MARKERS = {
     "logout_form": 'action="/logout"',
     "login_cta": 'href="/login"',
     "error_page": "Something went sideways",
-    "ask_form": 'action="/ask"',
     "classify_form": 'action="/classify"',
     "chat_form": 'action="/chat"',
     "needs_source_tab": 'href="/library?filter=needs-source"',
@@ -131,10 +130,14 @@ MATRIX: list[Row] = [
     Row("/callback", "GET", "/callback?code=abc&state=evil", "CSRF state gate", {
         p: Expect(400, require=("error_page",), effects=NONE) for p in PERSONAS}),
 
-    Row("/dashboard", "GET", "/dashboard", "H7 viewer split", {
+    # D-99: a USER's dashboard is READ-ONLY — it reaches Spotify for their own
+    # top tracks but writes NOTHING into the shared corpus. Only the OWNER's
+    # load may ENQUEUE. This cell is the privacy boundary in the matrix; the
+    # row-count proof is in test_privacy_boundary.py.
+    Row("/dashboard", "GET", "/dashboard", "H7 viewer split + D-99 write gate", {
         ANON: _gate("/"),
-        GUEST: Expect(200, forbid=("ask_form",), effects=NONE),
-        USER: Expect(200, require=("ask_form",), effects=frozenset({SPOTIFY, ENQUEUE})),
+        GUEST: Expect(200, effects=NONE),
+        USER: Expect(200, effects=frozenset({SPOTIFY})),
         OWNER: Expect(200, effects=frozenset({SPOTIFY, ENQUEUE}))}),
 
     Row("/status", "GET", "/status", "authed JSON", {
@@ -142,12 +145,6 @@ MATRIX: list[Row] = [
         GUEST: Expect(200, json_has=(("authed", False),), effects=NONE),
         USER: Expect(200, json_has=(("authed", True),)),
         OWNER: Expect(200, json_has=(("authed", True),))}, html=False),
-
-    Row("/ask", "POST", "/ask", "authed + token action", {
-        ANON: _gate("/"),
-        GUEST: _gate("/"),
-        USER: Expect(200, effects=frozenset({LLM})),
-        OWNER: Expect(200, effects=frozenset({LLM}))}, data={"q": "what is my tempo"}),
 
     Row("/chat", "GET", "/chat", "K1c viewer-gated", {
         ANON: _gate("/"),
@@ -215,23 +212,27 @@ MATRIX: list[Row] = [
         USER: Expect(200),
         OWNER: Expect(200)}),
 
-    Row("/playlists", "GET", "/playlists", "authed + scope", {
+    Row("/playlists", "GET", "/playlists", "D-99 owner-only (corpus write)", {
         ANON: _gate("/"),
         GUEST: _gate("/"),
-        USER: Expect(200, effects=frozenset({SPOTIFY})),
+        USER: _gate("/library"),
         OWNER: Expect(200, effects=frozenset({SPOTIFY}))}),
 
     Row("/playlists/{playlist_id}/analyze", "POST", f"/playlists/{PLAYLIST}/analyze",
         "authed + scope + membership + corpus write", {
             ANON: _gate("/"),
             GUEST: _gate("/"),
-            USER: Expect(303, location="/playlists",
-                         effects=frozenset({SPOTIFY, ENQUEUE})),
+            USER: _gate("/library"),   # D-99: an import is an owner action
             OWNER: Expect(303, location="/playlists",
                           effects=frozenset({SPOTIFY, ENQUEUE}))}, html=False),
 
-    Row("/queue", "GET", "/queue", "D-40 public", {
-        p: Expect(200, effects=NONE) for p in PERSONAS}),
+    # D-100: /queue is an OPERATIONS view (a backlog for a worker only the owner
+    # can feed), not a product surface. It left the nav and the route fails closed.
+    Row("/queue", "GET", "/queue", "D-100 owner-only ops view", {
+        ANON: _gate("/library"),
+        GUEST: _gate("/library"),
+        USER: _gate("/library"),
+        OWNER: Expect(200, effects=NONE)}),
 
     # THE A7 BUG CLASS, both directions: the owner must SEE the repair queue and
     # nobody else may. Before this row, only the env-unset case was asserted.
@@ -331,7 +332,7 @@ def test_matrix_covers_every_registered_route():
     assert covered == live, (
         f"NEW route(s) missing from the matrix: {sorted(live - covered)}; "
         f"STALE row(s): {sorted(covered - live)}")
-    assert len(live) == 31, "route count changed — update docs/DEDUP_QA_SPEC.md too"
+    assert len(live) == 30, "route count changed — update docs/DEDUP_QA_SPEC.md too"
 
 
 def test_non_apiroute_surface_stays_an_allowlist():
