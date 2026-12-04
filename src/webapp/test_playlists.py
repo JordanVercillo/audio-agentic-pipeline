@@ -62,6 +62,18 @@ def test_coverage_line_reports_queued_skipped_and_remaining():
 
 
 # ── route matrix ─────────────────────────────────────────────────────────────
+# D-99/D-100: /playlists and /queue are OWNER-ONLY — an import writes track names
+# into the one shared corpus that /library serves publicly. These tests exercise
+# the owner's own import flow, so the seeded session IS the owner; the non-owner
+# side of the gate is asserted in test_privacy_boundary.py.
+_OWNER_ID = "pl_owner"
+
+
+@pytest.fixture(autouse=True)
+def _owner_env(monkeypatch):
+    monkeypatch.setenv("WEBAPP_OWNER_SPOTIFY_ID", _OWNER_ID)
+
+
 @pytest.fixture
 def client():
     from fastapi.testclient import TestClient
@@ -70,7 +82,7 @@ def client():
     return TestClient(create_app())
 
 
-def _seed_session(*, guest=False, scope=None):
+def _seed_session(*, guest=False, scope=None, owner=True):
     from .app import _signer, _store
     sid = _store.new()
     sess = _store.get(sid)
@@ -81,6 +93,8 @@ def _seed_session(*, guest=False, scope=None):
         if scope is not None:
             tok["scope"] = scope
         sess["token"] = tok
+        # pre-resolved so the owner gate needs no /me call in tests
+        sess["me_id"] = _OWNER_ID if owner else "not_the_owner"
     return _signer.sign(sid)
 
 
@@ -254,14 +268,17 @@ def test_analyze_rejects_non_member_playlist(client, monkeypatch):
     assert fake.enqueued == []  # membership gate blocked the fetch + enqueue
 
 
-def test_queue_page_public_lists_jobs_and_eta(client, monkeypatch, tmp_path):
+def test_queue_page_owner_lists_jobs_and_eta(client, monkeypatch, tmp_path):
+    # D-100: /queue is an OPS view, owner-only. The non-owner redirect is
+    # asserted in test_privacy_boundary.py; here the OWNER must still get it.
     from ..store.cache import FeatureCache
     tc = FeatureCache(url=f"sqlite:///{tmp_path / 'q.db'}")
     tc.remember_meta([{"spotify_track_id": "qq1", "track_name": "Waiting Song",
                        "artist_names": "Band"}])
     tc.enqueue(["qq1"])
     monkeypatch.setattr("src.webapp.app._feature_cache", lambda: tc)
-    r = client.get("/queue")  # anon — same public posture as /library
+    client.cookies.set(config.SESSION_COOKIE, _seed_session())
+    r = client.get("/queue")
     assert r.status_code == 200
     assert "Waiting Song" in r.text and "min" in r.text
     assert 'http-equiv="refresh"' in r.text  # self-refreshing while non-empty
@@ -271,6 +288,7 @@ def test_queue_page_empty_state(client, monkeypatch, tmp_path):
     from ..store.cache import FeatureCache
     tc = FeatureCache(url=f"sqlite:///{tmp_path / 'qe.db'}")
     monkeypatch.setattr("src.webapp.app._feature_cache", lambda: tc)
+    client.cookies.set(config.SESSION_COOKIE, _seed_session())
     r = client.get("/queue")
     assert r.status_code == 200 and "queue is empty" in r.text
     assert 'http-equiv="refresh"' not in r.text  # no pointless reloads

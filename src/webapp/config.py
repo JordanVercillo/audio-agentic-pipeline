@@ -119,12 +119,21 @@ def rag_model() -> str:
     return os.environ.get("WEBAPP_LLM_MODEL", "claude-opus-4-8")
 
 
-# K2d: the model that drives the /chat TOOL LOOP — a security-sensitive surface
-# (it reads back attacker-controllable import names inside tool results), so it
-# must pass the injection gate 100%. Split from rag_model() because the two
-# surfaces want different models: gemma4:e4b (rag_model) is multimodal for K4
-# but OBEYS token-injections; qwen3:8b defends them every run. Defaults to
-# rag_model() so an un-split single-model setup (tests/CI) just works.
+# The model that drives the /chat TOOL LOOP — a security-sensitive surface (it
+# reads back attacker-controllable import names inside tool results), so it must
+# pass the injection gate 100%.
+#
+# K2d SPLIT THIS IN TWO because gemma4:e4b was fast but OBEYS token-injections,
+# while qwen3:8b defends them every run. **V1 (D-101) collapses the split back
+# to one model.** With thinking off (see rag._think_enabled) qwen3:8b answers the
+# story turn in 3.1 s against gemma4:e4b's 4.5 s warm — so the injection-safe
+# model is now also the fast one, and running ONE model means one cold load
+# instead of two on an app that runs on demand.
+#
+# The knob stays: if a future surface needs a different model (K4 wants
+# multimodal audio input, which qwen3 has not got), set WEBAPP_TOOLS_LLM_MODEL
+# and the security-sensitive loop keeps its own model again. Defaults to
+# rag_model(), so the single-model setup is the default everywhere.
 def tools_model() -> str:
     return os.environ.get("WEBAPP_TOOLS_LLM_MODEL") or rag_model()
 

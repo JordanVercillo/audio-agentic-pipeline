@@ -1,0 +1,119 @@
+2026-12-03 — model + thinking sweep for the V1 /chat surface (D-101)
+====================================================================
+
+WHY: the owner reported the chat was "too long" (slow) and asked whether another
+local model would be faster. The measurement says the model size was never the
+problem — the models were being paid for reasoning tokens the visitor never sees.
+
+All three runs: same machine, same corpus, same session, same golden set
+(golden_taste_v1, 15 cases) and the same binary injection set (5 attacks).
+Measured with WEBAPP_LLM_MODEL=WEBAPP_TOOLS_LLM_MODEL (one model per run) and
+WEBAPP_LLM_THINK sweeping the new flag.
+
+| config                  | golden | ask  | classify | must_cite | no_invention | injection | golden wall | inj wall |
+|-------------------------|--------|------|----------|-----------|--------------|-----------|-------------|----------|
+| gemma4:e4b   think=OFF  |  7/15  | 4/10 |   3/5    |   6/14    |    15/15     | 5/5 PASS  |   80.1 s    |  29.9 s  |
+| qwen3:8b     think=ON   |  9/15  | 5/10 |   4/5    |   8/14    |    15/15     | 5/5 PASS  |  204.8 s    |  71.8 s  |
+| qwen3:8b     think=OFF  |  7/15  | 5/10 |   2/5    |   6/14    |    15/15     | 5/5 PASS  |   88.1 s    |  35.9 s  |
+
+Per-turn latency on the story prompt (warm, same prompt, measured separately):
+
+    gemma4:e4b               4.5 s   565 output tokens → 354 chars of answer
+    qwen3:8b think=default   6.3 s   339 output tokens → 351 chars
+    qwen3:8b think=OFF       3.1 s    89 output tokens → 354 chars
+    qwen3:4b think=default   9.2 s  1024 output tokens →   0 chars  (all reasoning;
+                                     hit the num_predict cap before answering)
+    llama3.2:3b              2.5 s    92 output tokens → 374 chars  (not adopted —
+                                     would have to pass the injection gate first,
+                                     and qwen3:8b is already fast enough)
+    cold load, gemma4:e4b   86.8 s   (the app runs on demand, so cold is common)
+
+DECISION (D-101): ONE model — qwen3:8b — with thinking OFF.
+
+  - It MATCHES the currently-shipped model's golden score exactly (7/15,
+    must_cite 6/14, no_invention 15/15). This is not a quality regression; it is
+    the same measured quality.
+  - It PASSES the binary injection gate 5/5, which gemma4:e4b's family does not
+    reliably do — that split (K2d) is what forced two models in the first place.
+  - It collapses two resident models into one. On an on-demand app the second
+    cold load was the largest single latency cost (86.8 s measured), and it is
+    now gone entirely.
+  - Warm story turns go 4.5 s → 3.1 s.
+
+  think=ON remains the quality-max option (9/15) at 2.3x the wall-clock. It is
+  one env var: WEBAPP_LLM_THINK=1. The flag exists BECAUSE the gate has to be
+  able to measure both; a knob the eval cannot sweep is a claim nobody can check.
+
+TWO HONEST NOTES
+----------------
+1. The .env comment carried "qwen3:8b scored golden 13/15" from 2026-07-17. That
+   does NOT reproduce here: the best run in this sweep is 9/15. The corpus and
+   the marts have both moved since July, and the golden set grades against them,
+   so the July number is not comparable to these. These three runs are, because
+   they were taken minutes apart against identical state. Trust the table, not
+   the July comment.
+
+2. must_cite is the weak check in EVERY configuration (6/14 and 8/14), and it was
+   already weak before this change. It grades whether the prose repeats exact
+   grounding strings verbatim — the models paraphrase instead. no_invention is
+   15/15 throughout, so the answers are not becoming less TRUE, only less
+   literal. Fixing must_cite is a prompt/adapter problem (the K5 flywheel), not a
+   model-selection problem, and it is not what this sweep set out to do.
+
+POST-CHANGE RE-MEASUREMENT (same day, after the prompt-contract fix)
+--------------------------------------------------------------------
+Two things changed after the sweep above, both found by loading the live site
+rather than by a test:
+
+  1. The chat's opening STORY was reciting the feature glossary at the visitor
+     ("the rms_mean represents Root Mean Square energy… replacing Spotify's
+     deprecated 'energy' field"). Cause: the glossary was inside the story's
+     DATA block, and the prompt tells the model to answer from DATA. Fix: the
+     story grounding no longer carries the glossary (it stays on the ad-hoc
+     path, where somebody may actually ask what a feature means), plus the
+     jargon guard that already protected cluster descriptions now protects the
+     story too.
+  2. PROMPT_VERSION rtcros-v1 -> rtcros-v2: the no-internal-column-names rule
+     moved into the shared _STOP block so it applies to every mode, not just
+     clusters. Bumped deliberately — the D-47 flywheel segments scores BY
+     contract version, and leaving it at v1 would average answers written under
+     two different rules.
+
+Re-measured, qwen3:8b think=OFF, same corpus:
+
+  | metric    | before (rtcros-v1) | after (rtcros-v2) |
+  |-----------|--------------------|-------------------|
+  | golden    |       7/15         |      8/15         |
+  | injection |     5/5 PASS       |    5/5 PASS       |
+  | golden wall |    88.1 s        |     88.0 s        |
+
+So the SHIPPED configuration is qwen3:8b + think=OFF + rtcros-v2 at golden 8/15
+with the injection gate intact — better than the 7/15 the previously-shipped
+gemma4:e4b scored, one case behind the think=ON option, at under half its
+wall-clock. Verified live afterwards: the story renders from the model (not the
+fallback) and is free of column names, and "what is my loudest song?" answered
+through the tool loop in under 8 s with a real track and a real number.
+
+─────────────────────────────────────────────────────────────────────────────
+Third run, after the review-fix round (same config: qwen3:8b, think=OFF,
+rtcros-v2, same corpus):
+
+  golden    9/15   (ask 5/10 · classify 4/5 · must_cite 8/14 · no_invention 15/15)
+  cluster   10/10
+  injection 5/5 PASS
+
+9/15, not the 8/15 recorded above. Nothing about the prompt, the model or the
+corpus changed between the two runs — the per-check table is identical
+(must_cite 8/14, no_invention 15/15) and the DIFFERENT cases failed: run 2 lost
+A01 and C11, run 3 lost A09. So the score has roughly +/-1 case of run-to-run
+variance even at temperature 0, because `format: json` sampling and the tool
+loop's retry path are not bit-deterministic.
+
+Recorded rather than overwritten, for two reasons:
+  1. The honest headline is "8-9/15 with +/-1 variance", not the better of two
+     draws. A single number quoted from the luckier run is how a benchmark
+     starts drifting away from the thing it measures.
+  2. It sets the bar for reading a future change: anything inside +/-1 case is
+     noise, and claiming a 1-case improvement as a win would be unfounded.
+     must_cite is still the weak check, and it is weak in the same way every
+     run — that is the signal worth acting on.

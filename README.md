@@ -2,26 +2,42 @@
 
 [![CI](https://github.com/JordanVercillo/audio-agentic-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/JordanVercillo/audio-agentic-pipeline/actions/workflows/ci.yml)
 
-**A personal music-analytics data platform that rebuilds the acoustic intelligence Spotify's API deleted** — Spotify listening history → YouTube audio acquisition → local 77-dim DSP → medallion warehouse → taste analytics → a **live multi-user web app** and an **MCP server that lets AI agents query the warehouse directly.**
+**A personal music-analytics data platform that rebuilds the acoustic intelligence Spotify's API deleted** — Spotify listening history → YouTube audio acquisition → local 77-dim DSP → medallion warehouse → taste analytics → a **live web app** and an **MCP server that lets AI agents query the warehouse directly.**
+
+> **V1 — shipped and running.** The pipeline, the warehouse, the analysis
+> surfaces, one grounded LLM chat and the MCP server. It analyses **one**
+> library (the owner's) and serves it read-only: there is a single shared
+> corpus with no per-user column, so every write is restricted to the owner's
+> account and nothing a visitor listens to enters it (D-99). The chat log is the
+> one place a visitor's data is retained — 90 days, with the name-bearing
+> grounding lines redacted — and
+> [`/privacy`](https://audio-features.vercilloanalytics.com/privacy) says so.
+> **V2 — in progress.** One change: a membership fact at (viewer × track), so
+> each viewer's library is their own and the comparison base is named on the
+> page. See [`docs/DATA_MODEL.md` §7](docs/DATA_MODEL.md#7-what-v2-changes) and
+> [`docs/PHASE2_ROADMAP.md`](docs/PHASE2_ROADMAP.md).
 
 > When Spotify removed `/audio-features` for third-party apps in Feb 2026, every project that *consumed* those columns died. This one answers by becoming the **producer**: it acquires real audio, extracts its own feature space, and warehouses it for agents to query.
 
-**🌐 Live at [audio-features.vercilloanalytics.com](https://audio-features.vercilloanalytics.com)** — self-hosted at $0, on-demand by design (a Cloudflare Worker serves an honest fallback when it's off). Browse the [song library](https://audio-features.vercilloanalytics.com/library) and any track's acoustic deep-dive with no login; "View as guest" tours the full personalized dashboard; five PKCE pilot seats personalize it end-to-end (top tracks + playlist imports → local DSP → your own taste analytics). The build story: [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md).
+**🌐 Live at [audio-features.vercilloanalytics.com](https://audio-features.vercilloanalytics.com)** — self-hosted at $0, on-demand by design (a Cloudflare Worker serves an honest fallback when it's off). Browse the [song library](https://audio-features.vercilloanalytics.com/library) and any track's acoustic deep-dive with no login; "View as guest" tours the full personalized dashboard; five PKCE pilot seats show **your own top tracks measured against the analysed corpus**, read-only — V1 writes nothing of a visitor's to the shared corpus, so growing it is the owner's action. The build story: [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md).
 
 ![Taste map — the reproducible batch warehouse projected in 77-dim acoustic space, clustered and genre-colored](artifacts/taste_map.png)
 
-*The committed batch artifact: every track in a reproducible warehouse snapshot projected from its own 77-dimension acoustic fingerprint (UMAP + KMeans), colored by genre, sized by how many listening windows it persists in. Clusters are named by what **acoustically** distinguishes them — the vendor's genre tags were too sparse to do it. The live app serves a larger, continuously-grown corpus (**1965 analyzed tracks** today); the two planes are described below.*
+*The committed batch artifact: every track in a reproducible warehouse snapshot projected from its own 77-dimension acoustic fingerprint (UMAP + KMeans), colored by genre, sized by how many listening windows it persists in. Clusters are named by what **acoustically** distinguishes them — the vendor's genre tags were too sparse to do it. The live app serves a larger, continuously-grown corpus (**1970 analyzed tracks** today); the two planes are described below.*
 
 ---
 
 > **New to the project?** [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md)
 > explains the whole system in plain language, with deeper pages for anything
 > complicated. No data-engineering background needed.
+>
+> **Want the data model?** [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) — the
+> data-flow diagrams and every table with its grain, key and row count.
 
 ## The 90-second tour
 
 **The corpus is real and its provenance is verified.** The live app serves
-**1965 analyzed tracks**, grown from real logins and playlist imports.
+**1970 analyzed tracks**, grown from real logins and playlist imports.
 **1,894 have a recorded audio source** and shape every aggregate; the other 40
 are *withheld* — from display **and** from the clusters, percentiles and chat —
 until a source is verified. Every track that shapes a number can be traced,
@@ -57,7 +73,7 @@ a σ-shift, not a vibe). The full analysis is a single self-contained file:
 
 ```text
 $ pytest
-996 passed in 97.14s
+999 passed in 97.14s
 
 $ uv run .claude/skills/warehouse-audit/audit_warehouse.py
 errors: none · bridge-key + fact↔dim integrity green · exact feature-contract verified
@@ -128,7 +144,7 @@ Spotify API (PKCE, no secret)        YouTube (yt-dlp + ffmpeg)
 | Signal | Where |
 |---|---|
 | **Reproducible env** | `pyproject.toml` + `uv.lock` (pinned graph); `requirements.txt` kept as a pip export |
-| **CI / quality gates** | GitHub Actions: `ruff` + `pytest` on every push & PR; 996 synthetic-data tests (no secrets, no network) |
+| **CI / quality gates** | GitHub Actions: `ruff` + `pytest` on every push & PR; 999 synthetic-data tests (no secrets, no network) |
 | **Data quality** | deterministic `warehouse-audit` + `app-verify` — bridge-key integrity, fact↔dim joins, **exact** feature-contract verification, live-system flags |
 | **Data provenance & lineage** | every acquisition writes an append-only `track_provenance` event (source URL, matcher, confidence, duration delta); a 9-check `qa_audit` sweep runs the whole regression set over **live** data and exits non-zero on any failure; unverified features are *withheld* from every aggregate, not just the display — a fail-safe stops an empty lineage table from emptying the corpus |
 | **Production at $0** | self-hosted multi-user FastAPI app: session-scoped PKCE (no client secret exists), SQLite+WAL serving cache, DB-as-queue extraction worker, Cloudflare Tunnel + an origin-down fallback Worker |
@@ -167,7 +183,7 @@ uv run python scripts/run_webapp.py       # the app on :8000 (guest mode works w
                                           #   once a demo snapshot exists; login needs your own dev-mode app)
 uv run python scripts/run_extraction_worker.py --loop   # the DSP worker (downloads + analyzes queued tracks)
 python scripts/run_pipeline.py            # or: the batch pipeline → warehouse → report
-pytest                                    # 996 tests — synthetic audio, no credentials, no network
+pytest                                    # 999 tests — synthetic audio, no credentials, no network
 ```
 
 ## Design docs

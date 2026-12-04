@@ -125,7 +125,19 @@ def client():
     return TestClient(create_app())
 
 
-def _seed_session(taste=None, guest=False):
+# D-99: writing names into the shared corpus (and therefore the "Analyze these
+# tracks" button) is an OWNER action. The artist page's READ surfaces stay open
+# to everyone; these tests seed the owner where a write is the subject, and the
+# non-owner side of the gate is asserted in test_privacy_boundary.py.
+_OWNER_ID = "artist_test_owner"
+
+
+@pytest.fixture(autouse=True)
+def _owner_env(monkeypatch):
+    monkeypatch.setenv("WEBAPP_OWNER_SPOTIFY_ID", _OWNER_ID)
+
+
+def _seed_session(taste=None, guest=False, owner=True):
     from .app import _signer, _store
     sid = _store.new()
     sess = _store.get(sid)
@@ -133,6 +145,8 @@ def _seed_session(taste=None, guest=False):
         sess["is_guest"] = True
     else:
         sess["token"] = {"access_token": "x"}
+        # pre-resolved so the owner gate needs no /me call in tests
+        sess["me_id"] = _OWNER_ID if owner else "not_the_owner"
     if taste is not None:
         sess["taste"] = taste
     return _signer.sign(sid)
@@ -277,7 +291,14 @@ def test_artist_analyze_gates_and_enqueues(client, monkeypatch, tmp_path):
     r = client.post("/artist/ar1AAAAAA/analyze", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/"
     assert tc.job_status(["new9"])["queued"] == 0
-    # authed → server-side re-fetch, remembered + queued (≤10), back to the page
+    # D-99: an authed NON-owner doesn't enqueue either — enqueueing writes track
+    # names into the publicly-served corpus, so it is the owner's action.
+    client.cookies.set(config.SESSION_COOKIE,
+                       _seed_session(taste=_TASTE, owner=False))
+    r = client.post("/artist/ar1AAAAAA/analyze", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/artist/ar1AAAAAA"
+    assert tc.job_status(["new9"])["queued"] == 0
+    # the OWNER → server-side re-fetch, remembered + queued (≤10), back to the page
     client.cookies.set(config.SESSION_COOKIE, _seed_session(taste=_TASTE))
     r = client.post("/artist/ar1AAAAAA/analyze", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/artist/ar1AAAAAA"

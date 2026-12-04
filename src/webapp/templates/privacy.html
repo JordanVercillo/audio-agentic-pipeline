@@ -3,49 +3,73 @@
 {% block content %}
 <section class="hero prose">
   <h1>Privacy</h1>
-  <p class="lede">This is a personal analytics pilot. The design principle is
-    simple: <strong>we analyze songs, not people.</strong></p>
+  <p class="lede">This is a personal analytics project (V1). The design principle
+    is simple: <strong>we analyze songs, not people</strong> — and the only
+    person whose listening is stored here is the owner's.</p>
 
   <h2 class="section">What we access</h2>
   <p>When you log in with Spotify, this app requests read-only access to
     {% for s in scopes %}<code>{{ s }}</code>{% if not loop.last %}{% if loop.revindex0 == 1 %} and {% else %}, {% endif %}{% endif %}{% endfor %} —
-    your top tracks and artists, and (so you can import a playlist into your
-    library) the list of your own and collaborative playlists and their tracks.
-    We only read playlist contents when you click <em>Analyze</em> on a specific
-    playlist. Authorization uses Spotify's PKCE flow against a public client id;
-    no app secret exists anywhere in this system.</p>
+    your top tracks and artists, and the list of your own and collaborative
+    playlists. Authorization uses Spotify's PKCE flow against a public client id;
+    <strong>no app secret exists anywhere in this system</strong>.</p>
 
-  <h2 class="section">What we keep — and what we don't</h2>
-  <p><strong>Your listening data is ephemeral.</strong> Your top tracks and
-    artists live only in a server-side session that expires automatically
-    ({{ ttl_minutes }} minutes of inactivity) or when you log out. They are never
-    written to a database, never shared, never sold.</p>
-  <p><strong>What we cache is song-keyed, not person-keyed:</strong> the acoustic
-    features of tracks (tempo, energy, timbre — derived by our own signal
-    processing) and a spectrogram image per track. Those describe the <em>song</em>
-    and contain nothing about who listened to it.</p>
-  <p><strong>Audio is never stored or served.</strong> When a song is analyzed,
-    the audio is fetched transiently, processed, and deleted; only derived
-    features and the spectrogram image are kept.</p>
+  <h2 class="section">What happens to your listening data</h2>
+  <p><strong>If you are not the owner, nothing you listen to is added to the
+    corpus.</strong> Your top tracks and artists are fetched, compared against
+    the corpus in memory to build your dashboard, and held only in a server-side
+    session that expires after {{ ttl_minutes }} minutes of inactivity or when
+    you log out. Nothing is queued for analysis on your behalf.</p>
+  <p><strong>The one exception, stated plainly: the chat.</strong> If you use
+    &ldquo;Talk to your data&rdquo;, that conversation is kept for 90 days for
+    quality review (below). We strip the lines naming <em>your</em> top tracks
+    and artists out of the stored copy before writing it — but your question and
+    the reply are kept as written, so a name you type — or one the answer
+    mentions back to you — is in that
+    log. If you would rather it were not, don't use the chat, or email and it
+    will be deleted.</p>
+  <p><strong>How that is enforced, specifically:</strong> every write path into
+    the shared corpus — the dashboard fetch, the artist page, playlist import —
+    is gated on the session being the owner's Spotify account. The gate fails
+    closed: if the owner id is unset or the account can't be determined, the
+    answer is "not the owner". A test seeds a non-owner session, loads the
+    dashboard, and asserts the database row count did not change.</p>
+
+  <h2 class="section">What the database actually holds</h2>
+  <p>One shared corpus, which is <strong>the owner's listening history</strong>
+    plus everything it pulled in: per track, the Spotify id, the track and
+    artist name, album art and release date, the acoustic features derived by
+    our own signal processing (tempo, energy, timbre — 83 measured features), a
+    spectrogram image, and where the audio was matched from. Those rows are
+    served publicly on the library, artist and song pages. That is a deliberate
+    choice, not an accident: the corpus <em>is</em> the portfolio.</p>
+  <p>We are precise about one thing because the earlier version of this page was
+    not: a song-keyed row still carries the fact that <em>somebody played it</em>.
+    In V1 that somebody is always the owner, which is why the owner-only write
+    gate above is the whole privacy model. Per-viewer libraries — where your
+    songs are yours and the comparison base is named honestly — are
+    <strong>V2</strong>, and they are not built yet.</p>
+  <p><strong>Audio is never stored or served to visitors.</strong> When a song is
+    analyzed, the audio is fetched transiently, processed, and deleted; only the
+    derived features and the spectrogram image are kept.</p>
 
   <h2 class="section">AI answers &amp; quality logging</h2>
-  <p>The AI features (“ask your taste”, the taste profile, and the chat) run on a
-    <strong>local model on the developer's own machine</strong> — your data is
-    not sent to any third-party AI service. The model receives only the facts
-    already shown on your dashboard (your session's tracks, clusters, drift) to
-    write the reply; without a model configured, answers are generated locally
-    from a template.</p>
-  <p><strong>We log AI conversations for quality review.</strong> To measure and
-    improve accuracy, each AI question and its answer are recorded — the question,
-    the data context the model was given, and the reply — tagged with a random
-    conversation id, <em>not</em> your account. These logs are kept for up to
-    <strong>90 days</strong> and used only to review answer quality; they are
-    never shared or sold.</p>
+  <p>The AI features run on a <strong>local model on the owner's own machine</strong> —
+    your data is not sent to any third-party AI service. The model receives only
+    the facts already shown on your dashboard and the governed analyst tables; it
+    cannot reach raw rows, and it cannot act on your Spotify account.</p>
+  <p><strong>We log AI conversations for quality review.</strong> Each question
+    and its answer are recorded — the question, the data context the model was
+    given, and the reply — tagged with a random conversation id, <em>not</em>
+    your account. If you type your own details into the chat box, they are in
+    that log. Logs are kept for up to <strong>90 days</strong>, are used only to
+    review answer quality, and are never shared or sold.</p>
 
   <h2 class="section">Contact</h2>
-  <p>Questions or want anything removed? Email
+  <p>Questions, or want something removed? Email
     <a href="mailto:vercillojordan@gmail.com">vercillojordan@gmail.com</a>.
-    Removal is trivial by design: log out (or let the session expire) and
-    nothing about you remains.</p>
+    For a visitor, removal needs no request: log out or let the session expire
+    and nothing of yours was ever stored. For the chat logs, ask and they are
+    deleted.</p>
 </section>
 {% endblock %}

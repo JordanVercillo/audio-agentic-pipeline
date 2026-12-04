@@ -10,6 +10,14 @@
     {{ f.get("total_hours")|round|int }} hours of audio analysed locally,{% endif %}
     83 acoustic features per track, all of them shown.
   </p>
+  <p class="v1note">
+    <b>This is V1</b> — the measuring pipeline, the warehouse and the analysis
+    surfaces, running and complete. It analyses <b>one</b> library (the owner's)
+    and serves it read-only, so whatever you compare against here is that
+    library, named as such. <b>V2 is in progress:</b> per-viewer libraries, where
+    your songs are yours and the comparison base is stated on the page.
+    <a href="/how-it-works#v1">What V1 does and does not do →</a>
+  </p>
   {% if authed %}
     <a class="btn" href="/dashboard">Open your dashboard →</a>
   {% else %}
@@ -37,8 +45,9 @@
         <span class="tier-name">Browse freely</span>
         <p>No login needed for the corpus itself: the full
           <a href="/library">song library</a> — every track's locally-extracted
-          acoustic features, spectrogram, and deep-dive — and the live
-          <a href="/queue">analysis queue</a>.</p>
+          acoustic features, spectrogram, and deep-dive — plus the
+          <a href="/artists">artist index</a> and the
+          <a href="/explore">feature explorer</a>.</p>
       </div>
       {% if has_demo %}
       <div class="tier">
@@ -49,10 +58,12 @@
       </div>
       {% endif %}
       <div class="tier">
-        <span class="tier-name">Make it yours</span>
-        <p>A login personalizes everything to <em>your</em> listening — your top
-          tracks are analyzed into the corpus, and you can import your own
-          playlists. Pilot seats are capped at 5 (below).</p>
+        <span class="tier-name">See your own taste</span>
+        <p>A login swaps in <em>your</em> top tracks and shows which of them this
+          corpus has already measured — your taste against a library built
+          before you arrived. In V1 nothing of yours is added to the corpus or queued
+          (<a href="/privacy">privacy</a>); growing the corpus is the owner's
+          action. Pilot seats are capped at 5 (below).</p>
       </div>
     </div>
     <div class="insight invite">

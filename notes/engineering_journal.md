@@ -2060,3 +2060,184 @@ serves a goal that changed three sessions ago.
 > are a liability, and the moment the list empties is the moment you can choose
 > the next thing on evidence instead of inertia.
 
+
+## 76 — The band was measuring the sample, not the taste (2026-08-15)
+
+`/dashboard` tells a visitor their taste is "Drifting", "Roaming" or
+"Anchored". The number behind the word is an RMS σ-shift between the
+short-term and long-term centroids of their own tracks, and `drift.py:145-149`
+sorts it into bands at 0.15 / 0.35 / 0.60. A consult flagged the bands as
+suspect by arithmetic and marked the claim UNVERIFIED-inference. It was right
+to, and the measurement was cheap: draw tracks from ONE population, assign the
+`short_term`/`long_term` labels at random so true drift is zero by
+construction, and run the shipped function 200 times per sample size.
+
+| n_short / n_long | median score | band it lands in |
+|---|---|---|
+| 5 / 15 | **0.461** | "Significant drift (active taste evolution)" |
+| 20 / 50 | 0.246 | "Moderate drift (some exploration)" |
+| 150 / 400 | 0.087 | "Minimal" |
+
+Zero drift, every time. The null value scales as about
+`sqrt(1/n_short + 1/n_long)`, so the word on screen is substantially a function
+of **how many of the visitor's tracks have finished extracting** — it reads
+"Significant" early in a session and settles toward "Minimal" as the worker
+drains, with nothing about their listening having changed. In front of a live
+audience that is the demo telling a stranger a confident falsehood about them.
+
+The score itself is fine. A multivariate effect size is a reasonable thing to
+compute. What was wrong was comparing it to **fixed brackets**, because the
+brackets were chosen as if the statistic had a stable zero — and it does not.
+Four surfaces rest on that word: the archetype's motion axis, the 12-cell
+taxonomy, the `/classify` narrative, and part of the RAG grounding.
+
+**The realization:** an effect size with no null model is a number with no
+zero, and thresholds on it are decoration. The tell is that nobody could say
+what the statistic reads when nothing is happening — and that question is
+usually one permutation loop away from an answer, which makes not asking it a
+choice rather than an oversight.
+
+> Before you band a statistic, measure what it reads when the effect is
+> absent. If that value moves with n, your thresholds are measuring your
+> sample size and telling the user it is about them.
+
+## 77 — Two numbers I reported, neither of which I had opened (2026-08-14)
+
+Inside one session I told the owner two things with confidence and both were
+wrong, in the same shape.
+
+First: *"the API path to other people's playlists is closed."* I had the
+February-2026 migration guide and the endpoint reference, and the reference
+says it verbatim — "only accessible for playlists owned by the current user or
+playlists the user is a collaborator of." I quoted it and declared a roadmap
+slice dead. A consult then called the endpoint with the owner's own token: a
+stranger's public playlist returned metadata, returned items at offset 400,
+and paged on. Only editorial `37i9…` playlists 404. The documentation
+describes a restriction the service does not enforce.
+
+Second: *"309 unanalysed tracks already sit in your playlists — 76 minutes of
+extraction, the highest-yield thing available."* That came from one `COUNT`
+with a `LEFT JOIN ... IS NULL`. Decomposed, the 309 are **176 dead-lettered +
+133 dedup twins, and exactly zero are queueable**. The dead ones are a human
+repair queue; the twins already carry features under their canonical. There
+was no free win; there was a number I had not broken down.
+
+Different sources — one an external document, one our own database — but the
+same failure: I treated a *summary* as a *finding*. The migration guide is an
+aggregate over a policy; the `COUNT` is an aggregate over rows. In both cases
+the next query was cheap and I skipped it because the first answer was already
+shaped like the answer I was going to give.
+
+Journal #61 recorded a consult falsifying premises I had briefed it with. This
+is the mirror image: the premises were mine, freshly gathered, and still
+wrong — recency is not verification.
+
+**The realization:** a document and a `COUNT(*)` are both compressions, and a
+compression is a hypothesis about what the detail contains. Vendor docs lag the
+service in both directions, and an aggregate hides exactly the composition
+that decides whether a number means anything.
+
+> Do not let a number into a recommendation until you have opened it — call the
+> endpoint the doc describes, and `GROUP BY` the count before you spend it.
+
+---
+
+## 78 — The chat was not slow because the model was big. It was paying for thought nobody reads.
+
+**2026-12-03.** The report was "our current model is too long for the chat
+functionality", and the obvious reading is *too large* — so the obvious move is
+a smaller model. I pulled two (`qwen3:4b`, `llama3.2:3b`) before measuring, which
+was the wrong order.
+
+The measurement on one story prompt, warm:
+
+```
+gemma4:e4b                4.5 s   565 output tokens → 354 chars of answer
+qwen3:8b  think=default    6.3 s   339 output tokens → 351 chars
+qwen3:8b  think=False      3.1 s    89 output tokens → 354 chars
+qwen3:4b  think=default    9.2 s  1024 output tokens →   0 chars
+```
+
+`qwen3:4b` — the *small* model, the one I downloaded to fix the problem — was
+the slowest and returned nothing: it spent its whole generation budget
+reasoning and hit the cap before it reached the answer field. Meanwhile the
+largest model in the comparison became the fastest by turning one flag off.
+
+The ratio that mattered was never parameters-to-latency, it was **output tokens
+to delivered characters.** `gemma4:e4b` emitted 565 tokens to say 354
+characters; with thinking off, `qwen3:8b` emitted 89 for the same 354. Nothing
+about the model was wrong. We were paying generation time for reasoning the
+visitor never sees, and the fix cost one key in the request body.
+
+And it collapsed a design. The two-model split (K2d) existed because the fast
+model obeyed prompt injections and the safe one was slow. Once thinking was off,
+the *safe* model was also the fast one — so the split dissolved, and with it a
+whole second cold model load (86.8 s measured) on an app that runs on demand.
+
+> **The realization:** "too slow" is a latency symptom, and latency has a
+> numerator and a denominator. Measure work-done-per-token before you go
+> shopping for a different model — the cheapest speedup is often to stop paying
+> for output that never reaches the page.
+
+---
+
+## 79 — The privacy page was the one thing I could not test my way to.
+
+**2026-12-03.** `privacy.html` said a visitor's listening data was "never
+written to a database". The dashboard wrote 150 track names and their top
+artists into the shared corpus on every authed load, and `/library` served that
+corpus publicly. Both statements had been true of *something* once; neither was
+true of the system.
+
+What is worth recording is not the bug — it is that **995 tests and a 28-route ×
+4-persona matrix all passed while it was live.** Every one of them asserted that
+the writes *worked*. The route matrix even had a column for side effects, and
+`GET /dashboard[user]` listed `ENQUEUE` as *expected*. The test suite was not
+silent about the behaviour; it was documenting it approvingly.
+
+A test can only fail against a property somebody wrote down, and nobody had
+written down "a visitor's names never reach a public page". So the fix was two
+things, and the second is the durable one:
+
+1. The write gate — only the owner's session writes (D-99).
+2. `test_privacy_boundary.py` — seed a non-owner session, load the dashboard,
+   assert the row count did not move; then go anonymous and assert the public
+   pages contain none of their names.
+
+That second test is the privacy page, executable. The sentence and the assertion
+now live or die together.
+
+> **The realization:** a claim in user-facing copy is a specification, and an
+> unasserted specification is a wish. When prose promises a behaviour, the
+> promise belongs in the test suite — otherwise the suite will happily prove
+> the opposite behaviour works.
+
+---
+
+## 80 — The model recited the dictionary because we handed it the dictionary.
+
+**2026-12-03.** After the model swap, the chat's opening story ended: *"the
+feature glossary reveals that tempo_bpm is beats per minute and rms_mean is
+perceived loudness."* Grounded, cited, true — and about the schema instead of
+the listener.
+
+My first fix was a guard: reuse the `_has_jargon` check that already protected
+cluster descriptions, and degrade a leaking story to the deterministic one. It
+worked, and the live site went straight back to the fallback **every time** —
+I had made the flagship surface's model path dead and called it a pass.
+
+The cause was upstream and embarrassing when I looked: the story's grounding
+carried the feature glossary, and the prompt says *answer from DATA, cite from
+DATA*. The model did exactly as told. The glossary is there so an ad-hoc
+question like "what is brightness?" can be answered; a data story has no
+question, so for the story it is not context, it is **material to report**.
+
+Removing it from the story grounding fixed it in one line. The guard stayed —
+"the model will not quote what we did not send" is an assumption, and the guard
+is the check — but it is now the backstop it was meant to be rather than the
+load-bearing path.
+
+> **The realization:** when a model talks about the wrong thing, look at what is
+> in the context window before you add a rule forbidding it. A guard that fires
+> every time is not a guard, it is a feature switched off — and the thing to fix
+> is upstream of it.

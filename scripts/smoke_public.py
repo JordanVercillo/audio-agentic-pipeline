@@ -196,11 +196,17 @@ def check_spectrogram(state):
 
 
 def check_queue(_):
+    """D-100: /queue is OWNER-ONLY and must redirect an anonymous visitor.
+
+    It used to be public on the same terms as /library. It is an OPERATIONS
+    view — a backlog and an ETA for a worker only the owner can feed (D-99) —
+    so to anybody else it is either empty or a list of someone else's pending
+    work. This check is inverted on purpose: a 200 here means the gate came off.
+    """
     r = get("/queue")
-    if r.status != 200:
-        return False, f"expected 200, got {r.status}"
-    ok, why = _origin_rendered(r)
-    return (True, "200") if ok else (False, why)
+    if r.status != 303 or r.location != "/library":
+        return False, f"expected 303 -> /library, got {r.status} -> {r.location!r}"
+    return True, "owner-only, redirects"
 
 
 def check_privacy(_):
@@ -225,8 +231,11 @@ def check_guest_path(_):
         return False, why
     if 'class="demo-banner"' not in d.body:
         return False, "guest dashboard rendered without the demo banner"
-    if 'action="/ask"' in d.body:
-        return False, "a guest was shown the authed ask box — live gate failure"
+    # /ask was deleted (D-100), so asserting its absence proved nothing. The
+    # live owner-only affordance on this page is the ingestion poller (D-99): a
+    # guest queues nothing, so a progress line for them is a gate failure.
+    if "Analyzing your library" in d.body:
+        return False, "a guest was shown the owner's ingestion poller — live gate failure"
     return True, "guest dashboard rendered read-only"
 
 
@@ -247,7 +256,7 @@ CHECKS = [
     ("library_public", check_library),
     ("song_deepdive", check_song),
     ("spectrogram", check_spectrogram),
-    ("queue_public", check_queue),
+    ("queue_owner_only", check_queue),
     ("privacy", check_privacy),
     ("gate_explore", check_anon_gate("/explore")),
     ("gate_recommend", check_anon_gate("/recommend")),

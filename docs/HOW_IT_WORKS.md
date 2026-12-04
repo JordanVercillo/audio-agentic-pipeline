@@ -10,6 +10,42 @@ want the detail behind a particular piece.
 
 ---
 
+<a id="v1"></a>
+
+## 0. Where this project is: V1, with V2 in progress
+
+**V1 is what is running.** It is complete and it is the whole of what the site
+does today:
+
+- Spotify metadata in, audio acquired, **83 acoustic features measured locally**
+  per track.
+- A medallion warehouse — staging → cleansed → star schema → marts — rebuilt
+  idempotently, with the data-quality checks asserted in the pipeline.
+- The analysis surfaces: the library, the artist index, the feature explorer,
+  the eras view, the taste map, the recommendation explorer.
+- One local LLM surface, the **chat**, grounded only in the governed marts, with
+  a prompt-injection gate that must pass 100% or the surface does not ship.
+- An **MCP server** so an AI agent can query the warehouse under the same rules.
+
+**The one limitation worth stating plainly.** There is a single shared corpus
+and it has no per-user column. So V1 restricts every write to the owner's own
+account: the corpus is the owner's library, served read-only to everyone else.
+Log in and you will see *your* songs measured against *that* library — an
+honest comparison, but an asymmetric one. Nothing of yours is written down
+(see [Privacy](https://audio-features.vercilloanalytics.com/privacy)).
+
+**V2 is in progress**, and it is one change: a membership fact at
+(viewer × track), so each viewer's library is their own and the comparison base
+is named on the page. That is a change of *grain*, not a new column, which is
+why it is a phase rather than a patch — the detail is in
+[`DATA_MODEL.md` §7](DATA_MODEL.md#7-what-v2-changes) and
+[`PHASE2_ROADMAP.md`](PHASE2_ROADMAP.md).
+
+Anything not in the V1 list above is either not built or not ready for review,
+and it is not on the site.
+
+---
+
 ## 1. The one-sentence version
 
 Spotify deleted the API that told apps what a song *sounds* like, so this
@@ -128,6 +164,10 @@ without layers you don't have it.
 → [**Layers and grain**](concepts/layers-and-grain.md) — what each layer holds,
 what "one row means one ___" means, and why marts are rebuilt whole.
 
+→ [**Data model: DFD and table schema**](DATA_MODEL.md) — the data-flow diagrams
+(who talks to the system, and what moves between the eight processes and eight
+stores), then every table with its grain, its key and its row count.
+
 ---
 
 ## 7. What happens when someone logs in
@@ -136,13 +176,27 @@ The most common question. Short version:
 
 1. **Instantly** — Spotify is asked for your top songs. Names, artists and
    album art appear right away.
-2. **Instantly** — any of your songs already measured (because someone else's
-   library included them) are shown with full analysis.
-3. **Queued** — songs nobody has measured yet go into a work queue.
-4. **~15 seconds each** — a background worker downloads and measures them.
-   50 new songs takes roughly 12 minutes.
-5. **After that batch** — the pre-computed tables are rebuilt so everyone's
-   percentiles reflect the larger corpus.
+2. **Instantly** — any of your songs that are *already* in the analysed corpus
+   are shown with their full analysis. That is the overlap: your taste measured
+   against a library that was built before you arrived.
+3. **Nothing else happens.** Your songs are not queued, and nothing of yours
+   is added to the corpus. The page is built in memory and goes away with your
+   session. (The one exception is the chat: if you use it, the conversation is
+   kept for 90 days for quality review, with the lines naming your own tracks
+   and artists stripped from the stored copy — see
+   [Privacy](https://audio-features.vercilloanalytics.com/privacy).)
+
+That last step is the V1 design, and it is worth being plain about why. There is
+**one** shared corpus here and it has no per-user column, so anything written
+into it becomes part of a publicly-served library. Rather than let a visitor's
+listening history leak into a public page, every write is restricted to the
+owner's own account. The corpus grows when the owner adds to it; everyone else
+reads it.
+
+So the comparison is honest but asymmetric: you are being compared against
+**the owner's library**, not against "all listeners". Giving each viewer their
+own library, with the comparison base named on the page, is the V2 change — see
+[what V2 changes](DATA_MODEL.md#7-what-v2-changes).
 
 The site tells you how many of your songs are analyzed rather than quietly
 averaging over the ones that happen to be ready. **An honest partial answer

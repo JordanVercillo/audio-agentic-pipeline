@@ -812,6 +812,50 @@ def _no_marts():
     raise FileNotFoundError("no marts on this box")
 
 
+def test_the_ollama_payload_turns_thinking_off_by_default(monkeypatch):
+    """D-101: `think` is the knob the whole model decision turned on.
+
+    The chat was slow because qwen3 emits reasoning tokens nobody reads — 1024
+    output tokens for 0 delivered characters in the worst sweep case (journal
+    #78). Turning it off made the 8B model faster than the 4B one and collapsed
+    the two-model split. That is a measured claim about a SINGLE request field,
+    so assert the field: a dependency bump that renamed it, or a merge that
+    dropped the line, would silently restore the slow default and nothing else
+    in the suite would notice.
+    """
+    import requests
+
+    from . import rag as rag_mod
+
+    sent: dict = {}
+
+    class _Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": "{}"}}
+
+    def _fake_post(url, json=None, timeout=None):
+        sent.clear()
+        sent.update(json or {})
+        return _Resp()
+
+    monkeypatch.setattr(requests, "post", _fake_post)
+    monkeypatch.delenv("WEBAPP_LLM_THINK", raising=False)
+
+    rag_mod._ollama_chat_messages("qwen3:8b", [{"role": "user", "content": "hi"}])
+    assert sent["think"] is False, "thinking must be OFF unless asked for"
+    # the other two knobs the sweep measured, pinned alongside it
+    assert sent["format"] == "json" and sent["options"]["temperature"] == 0
+
+    # ...and the escape hatch still works, because the 9/15 golden score at
+    # 2.3x wall-clock is a trade somebody may want to make again.
+    monkeypatch.setenv("WEBAPP_LLM_THINK", "1")
+    rag_mod._ollama_chat_messages("qwen3:8b", [{"role": "user", "content": "hi"}])
+    assert sent["think"] is True
+
+
 def test_answer_empty_context_skips_llm(monkeypatch):
     # K0.5: an empty taste must go straight to the deterministic fallback — no
     # LLM call (A04 routing fix). Rig the LLM to explode to prove it isn't hit
@@ -1156,7 +1200,7 @@ def test_guest_dashboard_replica_renders_from_cache(client, monkeypatch, tmp_pat
     assert r.status_code == 200
     assert "Guest Song 0" in r.text and "Guest Song 2" in r.text  # per-range tracks
     assert "Demo view" in r.text                                  # guest banner
-    assert 'action="/ask"' not in r.text                          # authed-only box hidden
+    assert "Analyzing your library" not in r.text                 # owner-only poller
     assert "dream pop" in r.text                                  # artist_meta genres joined
     assert "3 / 3 songs analyzed" in r.text                       # coverage honest
 
@@ -1187,7 +1231,10 @@ def test_landing_explains_access_tiers(client, monkeypatch):
     r = client.get("/")
     assert "Browse freely" in r.text and 'href="/library"' in r.text  # D-18 public
     assert "Demo the experience" in r.text                            # guest tier
-    assert "Make it yours" in r.text and "capped at 5" in r.text      # pilot tier
+    # D-99 renamed this tier: a login shows you YOUR taste against the corpus,
+    # it does not add your library to it.
+    assert "See your own taste" in r.text and "capped at 5" in r.text  # pilot tier
+    assert "analyzed into the corpus" not in r.text, "the old V1-false promise"
     # without a demo snapshot the demo tier honestly disappears
     monkeypatch.setattr("src.webapp.app.load_demo_profile", lambda: None)
     r2 = client.get("/")
@@ -1225,7 +1272,7 @@ def test_build_dashboard_context(monkeypatch, tmp_path):
 
     monkeypatch.setattr("src.webapp.app.fetch_top_tracks", fake_tracks)
     monkeypatch.setattr("src.webapp.app.fetch_top_artists", fake_artists)
-    ctx = build_dashboard_context(client=object(), cache=cache)
+    ctx = build_dashboard_context(client=object(), cache=cache, persist=True)
 
     assert ctx["ranges"][0]["tracks"][0]["art"] == "http://img/trk0.jpg"  # album art
     flags = {t["id"]: t["analyzed"] for t in ctx["ranges"][0]["tracks"]}
@@ -1277,7 +1324,7 @@ def test_dashboard_single_counts_twins(monkeypatch, tmp_path):
     monkeypatch.setattr("src.webapp.app.fetch_top_tracks", fake_tracks)
     monkeypatch.setattr("src.webapp.app.fetch_top_artists",
                         lambda **kw: pd.DataFrame())
-    ctx = build_dashboard_context(client=object(), cache=cache)
+    ctx = build_dashboard_context(client=object(), cache=cache, persist=True)
 
     for w in ("short_term", "medium_term", "long_term"):
         assert ctx["range_ids"][w] == ["canon1", "other"]      # twin collapsed
@@ -1742,19 +1789,6 @@ def test_warm_model_pings_ollama(monkeypatch):
     warm_model("ollama:gemma4:12b")   # best-effort preload
     assert hits["url"].endswith("/api/chat")
 
-
-def test_ask_route_surfaces_local_model(client, monkeypatch, tmp_path):
-    # A3: the /ask page credits the local model when Ollama answered.
-    from .rag import TasteRAG
-    monkeypatch.setattr(TasteRAG, "answer", lambda self, q, t: {
-        "answer": "Your vibe is bright indie.", "source": "llm",
-        "model": "ollama:gemma4:12b", "cited": []})
-    client.cookies.set(config.SESSION_COOKIE, _seed_session(taste={"profile": {}}))
-    r = client.post("/ask", data={"q": "vibe?"})
-    assert r.status_code == 200
-    assert "local gemma4:12b ($0)" in r.text             # honest, credits the $0 local model
-
-
 def _seed_session(taste=None, extra=None):
     from .app import _signer, _store
     sid = _store.new()
@@ -1775,12 +1809,6 @@ def _seed_guest_session(taste):
     sess["is_guest"] = True
     sess["taste"] = taste
     return _signer.sign(sid)
-
-
-def test_ask_unauthenticated_redirects_home(client):
-    r = client.post("/ask", data={"q": "hi"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/"
-
 
 def test_ingestion_status_pure():
     from ..store.cache import FeatureCache
@@ -1821,13 +1849,24 @@ def test_status_unauthenticated(client):
 def test_dashboard_progress_region_toggles_on_analyzing():
     from .app import templates
     env = templates.env
-    analyzing = env.get_template("dashboard.html").render(
-        authed=True, coverage={"analyzed": 5, "total": 20, "analyzing": 15}, ranges=[])
+    tpl = env.get_template("dashboard.html")
+    analyzing = tpl.render(
+        authed=True, is_owner=True,
+        coverage={"analyzed": 5, "total": 20, "analyzing": 15}, ranges=[])
     assert "va-prog-fill" in analyzing and "/status" in analyzing  # live poller present
     assert 'style="width: 25%"' in analyzing                       # 5/20 = 25%
-    done = env.get_template("dashboard.html").render(
-        authed=True, coverage={"analyzed": 20, "total": 20, "analyzing": 0}, ranges=[])
+    done = tpl.render(
+        authed=True, is_owner=True,
+        coverage={"analyzed": 20, "total": 20, "analyzing": 0}, ranges=[])
     assert "va-prog-fill" not in done and "/status" not in done    # no poller when complete
+
+    # D-99: the poller is an OWNER affordance. A non-owner enqueues nothing, so
+    # a progress bar over "their" analysis is a bar that will never move — even
+    # when the owner's queue happens to hold a song they also listen to.
+    visitor = tpl.render(
+        authed=True, is_owner=False,
+        coverage={"analyzed": 5, "total": 20, "analyzing": 15}, ranges=[])
+    assert "va-prog-fill" not in visitor and "/status" not in visitor
 
 
 def test_dashboard_top_artists_link_to_their_profile():
@@ -1857,26 +1896,23 @@ def test_library_says_no_source_not_analyzing_for_dead_letters():
         shown=3, total=3, analyzed=0, my_count=0, viewer=False, authed=False)
     assert html.count("analyzing…") == 1            # only the live one
     assert "no source" in html and "Analysis stopped" in html
-    # exactly ONE queue link per analyzing row — a stopped row must not offer to
-    # watch a queue it isn't in. (The nav's own Queue tab is the other one, so
-    # this counts links inside the table body rather than the whole document.)
-    body = html.split("<tbody>", 1)[-1]
+    # D-100: /queue is owner-only, so a VISITOR gets the state as plain text —
+    # the row still says "analyzing…", it just doesn't link somewhere they
+    # cannot go.
+    assert 'href="/queue"' not in html
+
+    # For the OWNER the link is back, and still exactly one: a stopped row must
+    # not offer to watch a queue it isn't in.
+    owner_html = templates.env.get_template("library.html").render(
+        rows=[{"id": "a", "name": "Live", "artist": "A", "analyzed": False,
+               "queue_state": "analyzing"},
+              {"id": "b", "name": "Dead", "artist": "A", "analyzed": False,
+               "queue_state": "no_source"}],
+        tab="all", q="", sort="name", order="asc", sort_options=["name"],
+        shown=2, total=2, analyzed=0, my_count=0, viewer=True, authed=True,
+        is_owner=True)
+    body = owner_html.split("<tbody>", 1)[-1]
     assert body.count('href="/queue"') == 1
-
-
-def test_ask_without_dashboard_redirects_to_dashboard(client):
-    client.cookies.set(config.SESSION_COOKIE, _seed_session(taste=None))
-    r = client.post("/ask", data={"q": "hi"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/dashboard"
-
-
-def test_ask_returns_grounded_answer(client, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    client.cookies.set(config.SESSION_COOKIE, _seed_session(taste=_TASTE))
-    r = client.post("/ask", data={"q": "what is my vibe lately?"})
-    assert r.status_code == 200
-    assert "vibe lately" in r.text and "Muse" in r.text  # question echoed + grounded answer
-
 
 def test_chat_anon_redirects_and_viewer_gets_story(client, monkeypatch, tmp_path):
     from ..store.cache import FeatureCache
@@ -1909,25 +1945,6 @@ def test_chat_post_answers_logs_and_keeps_history(client, monkeypatch, tmp_path)
     assert "what is my vibe" in page.text and "Muse" in page.text      # Q + grounded A shown
     adhoc = [x for x in tc.recent_chat_turns() if x["mode"] == "adhoc"]
     assert len(adhoc) == 1 and adhoc[0]["user_question"] == "what is my vibe"
-
-
-def test_ask_logs_a_chat_turn(client, monkeypatch, tmp_path):
-    # D-47: every prompt + response is logged for the review flywheel.
-    from ..store.cache import FeatureCache
-    tc = FeatureCache(url=f"sqlite:///{tmp_path / 'log.db'}")
-    monkeypatch.setattr("src.webapp.app._feature_cache", lambda: tc)
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    client.cookies.set(config.SESSION_COOKIE, _seed_session(taste=_TASTE))
-    client.post("/ask", data={"q": "what is my vibe lately?"})
-    rows = tc.recent_chat_turns()
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["mode"] == "adhoc" and row["prompt_version"] == "rtcros-v1"
-    assert row["user_question"] == "what is my vibe lately?"
-    assert row["source"] in ("llm", "fallback") and row["parsed_answer"]
-    assert row["rendered_context"] and "Muse" in row["rendered_context"]  # the real grounding
-    assert row["chat_session_id"] and len(row["chat_session_id"]) == 32   # uuid4 hex, not the auth sid
-
 
 def test_map_caption_is_derived_from_the_points_actually_plotted(client, monkeypatch, tmp_path):
     """journal #27/#60: a caption that RESTATES a computed value is a second

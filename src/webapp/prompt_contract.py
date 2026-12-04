@@ -16,7 +16,10 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-PROMPT_VERSION = "rtcros-v1"  # stamped into every ChatLog row + eval artifact
+# v2 (2026-12-03): added the no-internal-names rule to _STOP. Bumped because the
+# D-47 flywheel segments scores BY contract version — leaving it at v1 would mix
+# answers written under two different rules into one number.
+PROMPT_VERSION = "rtcros-v2"  # stamped into every ChatLog row + eval artifact
 
 _ROLE = (
     "ROLE: You are the on-demand music data analyst for Vercillo Analytics. You "
@@ -39,7 +42,18 @@ _REASONING = (
 )
 _STOP = (
     "STOP: Cite at most 6 things. If DATA cannot answer, say \"that's not in your "
-    "data yet\" and name what IS there. Output exactly one JSON object, nothing after."
+    "data yet\" and name what IS there. "
+    # 2026-12-03, caught on the live site: DATA carries a glossary so you know
+    # what a column MEANS. The model recited it instead — the chat's opening
+    # story read "the rms_mean represents Root Mean Square energy… replacing
+    # Spotify's deprecated 'energy' field". That is the dictionary, not the
+    # listener. The cluster mode already forbade this in its own words; this
+    # states the rule once, for every mode.
+    "NEVER write an internal column name (e.g. rms_mean, tempo_bpm, "
+    "spectral_centroid_mean), a z-score, or any wording about Spotify's "
+    "deprecated fields — use the everyday word for the thing (loudness, tempo, "
+    "brightness). Those names are for your reasoning only. "
+    "Output exactly one JSON object, nothing after."
 )
 
 # per-mode Task + the Output field spec (cited BEFORE the answer — copy-anchoring)

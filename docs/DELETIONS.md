@@ -22,6 +22,40 @@ git checkout <last-commit-containing> -- <path>     # same, staged
 
 ---
 
+## 2026-12-03 — the single-shot `/ask` LLM surface (V1 simplification)
+
+**Deleted:** `src/webapp/templates/ask.html` · the `POST /ask` route in
+`src/webapp/app.py` (~20 lines) · the `/ask` form block in `dashboard.html` ·
+its five tests in `test_webapp.py` · its row in the route matrix and the
+`ask_form` marker.
+
+**Last commit containing it:** the commit immediately before this entry
+(`git log -1 --format=%H -- src/webapp/templates/ask.html`).
+
+**What it was.** The FIRST LLM surface built here: a one-box question form on
+the dashboard that posted a question, called `TasteRAG.answer()` once, and
+rendered the reply on its own page. No history, no tools.
+
+**Why it went.** `/chat` does the same grounded Q&A with a tool loop over the
+governed marts, conversation history, and the prompt-injection gate. Keeping
+both meant two different answers to "what's my vibe lately?" depending on which
+box the visitor typed into, two surfaces to explain, and — the part that
+mattered for an external reviewer — the *weaker* of the two being the one
+offered first, right at the top of the dashboard.
+
+**What was NOT removed.** `TasteRAG.answer()` is untouched: it powers `/chat`'s
+ad-hoc turns and the golden eval set still grades it under the `ask` case kind.
+Nothing lost a capability; one duplicate doorway closed.
+
+**Not a deletion, but recorded here because a reader will look:** `/queue` and
+`/playlists` were **gated to the owner**, not deleted (D-99/D-100) — `/queue` is
+an operations view with no visitor value, and a playlist import writes names into
+the publicly-served corpus. `/classify` was **kept** despite being an LLM
+surface: it is the graded structured-output case in the golden set, so deleting
+the route would have left `TasteRAG.classify()` measured but unshipped.
+
+---
+
 ## 2026-07-31 — the dormant FAISS vector-search stack
 
 **Deleted:** `src/search/faiss_store.py` (355 lines) ·
