@@ -7,7 +7,7 @@
     ]
   },
   "extraKnownMarketplaces": {
-    "vercillokb": {
+    "vercillo-harness": {
       "source": {
         "source": "directory",
         "path": "C:/Users/jverc/vercillo-harness"
@@ -15,6 +15,6 @@
     }
   },
   "enabledPlugins": {
-    "harness@vercillokb": true
+    "harness@vercillo-harness": true
   }
 }
